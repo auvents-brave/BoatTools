@@ -75,27 +75,9 @@ jobs:
       - name: Install libcurl (websockets feature, static)
         run: vcpkg install curl[websockets]:${{ matrix.triplet }}
 
-      # zlib's static Windows library has changed name more than once
-      # (zlib.lib, zlibstatic.lib, zs.lib), and we build against whatever port
-      # tree the runner image ships, so the name drifts under us: this job
-      # failed on a missing zs.lib the first time the cache expired. The
-      # CCurl modulemap autolinks `zs`, so settle the name here, where a wrong
-      # guess shows up as a build failure, rather than in the source.
       - name: Settle the name of zlib's static library
         shell: pwsh
-        run: |
-          $lib = "$env:VCPKG_INSTALLATION_ROOT\installed\${{ matrix.triplet }}\lib"
-          $all = Get-ChildItem $lib -Filter *.lib
-          Write-Host "vcpkg libraries: $($all.Name -join ', ')"
-          if ($all.Name -contains 'zs.lib') { Write-Host "zs.lib is there"; exit 0 }
-          # Every spelling seen so far starts with z or libz — zlib.lib,
-          # zlibstatic.lib, libzs.lib. zstd is a different library.
-          $z = $all |
-            Where-Object { $_.Name -match '^(lib)?z' -and $_.Name -notmatch 'zstd' } |
-            Select-Object -First 1
-          if (-not $z) { throw "no zlib static library under $lib" }
-          Copy-Item $z.FullName "$lib\zs.lib"
-          Write-Host "copied $($z.Name) to zs.lib"
+        run: ./BoatTools/Scripts/alias-zlib.ps1 -Triplet ${{ matrix.triplet }}
 
       - name: Build SthenoBridge
         working-directory: Stheno/Bridge
