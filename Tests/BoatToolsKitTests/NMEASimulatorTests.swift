@@ -99,17 +99,32 @@ struct NMEASimulatorTests {
 		#expect(pgns.contains(129026))
 	}
 
-	@Test("Heading sits a few degrees off the course (leeway)")
+	@Test("The bow sits off the water track by exactly the leeway reported")
 	func headingDiffersFromCourse() async throws {
 		let stream = NMEASimulator.frameStream(
 			route: .monacoToMaddalena, speedKnots: 6, loop: false
 		)
-		let frames = try await firstFrames(stream, count: 12)
+		// Two ticks: every metric below then comes from the first one, where the
+		// simulated GPS wander is exactly zero, so the vectors must close.
+		let frames = try await framesUntil(ticks: 2, stream)
 		let cog = try #require(metric("COG", in: frames))
+		let sog = try #require(metric("SOG", in: frames))
 		let hdg = try #require(metric("HDG.true", in: frames))
-		var diff = abs(hdg - cog).truncatingRemainder(dividingBy: 360)
-		if diff > 180 { diff = 360 - diff }
-		#expect(diff > 2 && diff < 12)
+		let leeway = try #require(metric("navigation.leeway", in: frames))
+		let set = try #require(metric("navigation.currentSet", in: frames))
+		let drift = try #require(metric("navigation.currentDrift", in: frames))
+
+		// The track she must be making through the water: her ground vector
+		// less the stream she reports being set in.
+		let components = DerivedNavigation.streamComponents(
+			courseOverGround: cog, speedOverGround: sog, waterTrack: set, speedThroughWater: drift)
+		let waterTrack = DerivedNavigation.normalise(
+			atan2(components.east, components.north) * 180 / .pi)
+
+		// The convention the whole library works to: waterTrack = heading + leeway.
+		#expect(abs(DerivedNavigation.signed(hdg + leeway - waterTrack)) < 0.5)
+		// And she really is slipping, so the bow is not on her water track.
+		#expect(abs(leeway) > 2)
 	}
 
 	@Test("Wind, speed-through-water and pressure are emitted")
@@ -159,11 +174,11 @@ struct NMEASimulatorTests {
 		#expect(variation > 3.0 && variation < 4.2)
 	}
 
-	@Test("History backfill fills the wind and pressure curves")
+	@Test("History backfill fills the wind, performance and pressure curves")
 	func backfillFillsCurves() async throws {
 		let now = Date(timeIntervalSince1970: 1_700_000_000)
 		let backfill = NMEASimulator.historyBackfill(speedKnots: 6, endingAt: now)
-		for name in ["TWS", "TWD", "AWS", "AWA"] {
+		for name in ["TWS", "TWD", "AWS", "AWA", "navigation.vmgWind", "navigation.leeway"] {
 			let samples = try #require(backfill[name])
 			#expect(samples.count >= 700)  // ~1 h at 5 s spacing
 			#expect(samples.first!.at < samples.last!.at)  // oldest first
@@ -172,6 +187,13 @@ struct NMEASimulatorTests {
 		let pressure = try #require(backfill["pressure.atmospheric"])
 		#expect(pressure.count >= 90)  // ~48 h at 30 min spacing
 		#expect(pressure.allSatisfy { $0.value > 990 && $0.value < 1035 })
+
+		// The sailing VMG can never exceed the boat speed, and the leeway stays
+		// a few degrees to one side.
+		let vmg = try #require(backfill["navigation.vmgWind"])
+		#expect(vmg.allSatisfy { abs($0.value) <= 6.001 })
+		let leeway = try #require(backfill["navigation.leeway"])
+		#expect(leeway.allSatisfy { $0.value > -12 && $0.value < 0 })
 	}
 
 	@Test("Course wanders gently but stays bounded")
@@ -226,6 +248,8 @@ struct NMEASimulatorTests {
 			"gps.hdop", "gps.vdop", "gps.pdop", "gps.satellites", "gps.snr.avg",
 			"windlass.0.anchorUp", "log.total", "depth", "humidity", "TWS.gust",
 			"navigation.distanceToWaypoint", "navigation.xte", "navigation.eta", "navigation.vmg",
+			"navigation.currentSet", "navigation.currentDrift", "navigation.leeway",
+			"navigation.vmgWind",
 		]
 		for name in expected {
 			#expect(metric(name, in: frames) != nil, "missing \(name)")
@@ -376,4 +400,78 @@ struct NMEASimulatorTests {
 		// First and last fixes span different ticks, so the boat must have moved.
 		#expect(lats.first != lats.last || lons.first != lons.last)
 	}
+	// MARK: Stream, leeway and the sailing VMG
+
+	@Test("A stream sets the water track apart from the ground track")
+	func streamSeparatesWaterAndGroundTracks() {
+		// Dead astern: the stream pushes the boat along, so it needs less speed
+		// through the water to hold the same speed over the ground.
+		let astern = NMEASimulator.throughWater(
+			course: 90, speedKnots: 6, current: (set: 90, drift: 1))
+		#expect(abs(astern.speed - 5) < 0.001)
+		#expect(abs(astern.direction - 90) < 0.001)
+
+		// On the nose: it has to make more.
+		let ahead = NMEASimulator.throughWater(
+			course: 90, speedKnots: 6, current: (set: 270, drift: 1))
+		#expect(abs(ahead.speed - 7) < 0.001)
+
+		// Abeam: the water track points upstream of the course made good.
+		let abeam = NMEASimulator.throughWater(
+			course: 0, speedKnots: 6, current: (set: 90, drift: 1))
+		#expect(abeam.direction < 360 && abeam.direction > 340)
+	}
+
+	@Test("The passage reports the stream it is set in, and its leeway")
+	func reportsCurrentAndLeeway() async throws {
+		let stream = NMEASimulator.frameStream(
+			route: .monacoToMaddalena, speedKnots: 6, loop: false
+		)
+		let frames = try await framesUntil(ticks: 2, stream)
+
+		// The boat-referenced wind too, so the wind angle off the bow is on the
+		// bus and not only the direction the breeze blows from.
+		let twa = try #require(metric("TWA", in: frames))
+		let twd = try #require(metric("TWD", in: frames))
+		#expect(twa >= 0 && twa <= 360)
+		#expect(abs(twd - NMEASimulator.trueWindDirection(0)) < 0.5)
+
+		let expected = NMEASimulator.currentVector(0)
+		#expect(abs((metric("navigation.currentSet", in: frames) ?? .nan) - expected.set) < 0.02)
+		#expect(abs((metric("navigation.currentDrift", in: frames) ?? .nan) - expected.drift) < 0.02)
+		#expect(
+			abs((metric("navigation.leeway", in: frames) ?? .nan) - NMEASimulator.leewayDegrees(0))
+				< 0.02)
+	}
+
+	@Test("The sailing VMG goes out on VPW, the only carrier there is")
+	func sendsSailingVMGOnVPW() async throws {
+		let stream = NMEASimulator.frameStream(
+			route: .monacoToMaddalena, speedKnots: 6, loop: false
+		)
+		let frames = try await framesUntil(ticks: 2, stream)
+
+		// The sentence itself, checksum and all, has to parse.
+		let sentence = frames.compactMap { frame -> String? in
+			if case .nmea0183(let text, _, "VPW", _) = frame { return text }
+			return nil
+		}.first
+		let text = try #require(sentence, "the passage sends no VPW")
+		guard case .nmea0183? = NMEA0183Parser.parse(text) else {
+			Issue.record("VPW did not parse: \(text)")
+			return
+		}
+
+		// And it has to agree with the speed through the water and the wind: the
+		// component along the wind axis can never exceed the boat's own speed.
+		let vmg = try #require(metric("navigation.vmgWind", in: frames))
+		let stw = try #require(metric("STW", in: frames))
+		#expect(abs(vmg) <= stw + 0.01)
+		// Monaco to Cap Corse runs south-east with the breeze in the north-west,
+		// so the passage starts on a run: the boat makes good to leeward, which
+		// the sentence states with a negative figure.
+		#expect(vmg < 0)
+		#expect(abs(vmg) > 0.8 * stw, "nearly dead downwind, so most of the speed counts")
+	}
+
 }

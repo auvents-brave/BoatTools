@@ -4,8 +4,8 @@ Swift CLI tools to explore sailboat data sources, in **strict concurrency mode**
 
 The package ships two products:
 
-- **`BoatToolsKit`** — library, multiplatform. All the business logic: NMEA / Signal K / Victron VRM clients, parsers, Bonjour discovery, on-device sensors on every platform (read directly on Apple, pushed in by the host app elsewhere), offline sunrise / solar noon / sunset, and lookups against public services — WMO for GMDSS forecasts, Wikimedia for vessel photographs.
-- **`boattools`** — executable, ArgumentParser-based CLI on top of the library. Nine subcommands: `connect`, `devices`, `pilot`, `windlass`, `file`, `vrm`, `discover`, `gmdss`, `simulate`. The device-sensor fallback is a `BoatToolsKit` feature only — it is not exposed by the CLI.
+- **`BoatToolsKit`** — library, multiplatform. All the business logic: NMEA / Signal K / Victron VRM clients, parsers, Bonjour discovery, on-device sensors on every platform (read directly on Apple, pushed in by the host app elsewhere), offline sunrise / solar noon / sunset, offline harmonic prediction of tidal streams, and lookups against public services — WMO for GMDSS forecasts, Wikimedia for vessel photographs.
+- **`boattools`** — executable, ArgumentParser-based CLI on top of the library. Ten subcommands: `connect`, `devices`, `pilot`, `windlass`, `file`, `vrm`, `discover`, `gmdss`, `simulate`, `tide`. The device-sensor fallback is a `BoatToolsKit` feature only — it is not exposed by the CLI.
 
 A third piece lives in the nested [`Bridge/`](Bridge) package:
 **libBoatToolsBridge**, a dynamic library exposing `BoatToolsKit` through a
@@ -165,16 +165,19 @@ frames to the clients and the metric store and let them dispatch.
 - NMEA enums: `TalkerId`, `MessageId`, `AisMessageType`, `NavigationStatus`, `ManeuverIndicator`, `ShipType`, `NavigationalAidType`.
 
 **Metric store** — observable aggregation of resolved metrics. See [`METRIC_STORE.md`](METRIC_STORE.md).
-- `BoatMetricStore` — `@Observable @MainActor` store; feed it `NMEAFrame` or `BoatMetric` values via `feed(_:)`, `feedSignalK(_:)`, `feedMetric(_:)`, `feedMetrics(_:)`, or the async-stream piping helpers `pipe(_:)` / `pipeSignalK(_:)` / `pipeMetrics(_:)`. AIS exposes `aisTargets`, `ownShip` (own MMSI excluded from targets) and `isStale(_:)`. `labels` / `setLabels(_:)` carry human display names for metric prefixes (e.g. `battery.0` → "Lynx 24"). `clear()` / `clearAIS()` reset published state when switching source or disconnecting — `clear()` also resets the pending one-second window so stale frames cannot resurface on the next tick.
+- `BoatMetricStore` — `@Observable @MainActor` store; feed it `NMEAFrame` or `BoatMetric` values via `feed(_:)`, `feedSignalK(_:)`, `feedMetric(_:)`, `feedMetrics(_:)`, or the async-stream piping helpers `pipe(_:)` / `pipeSignalK(_:)` / `pipeMetrics(_:)`. AIS exposes `aisTargets`, `ownShip` (own MMSI excluded from targets) and `isStale(_:)`. `labels` / `setLabels(_:)` carry human display names for metric prefixes (e.g. `battery.0` → "Lynx 24"). `clear()` / `clearAIS()` reset published state when switching source or disconnecting — `clear()` also resets the pending one-second window so stale frames cannot resurface on the next tick. Values the network states hold until the source is dropped, with one exception: the `navigation.` family is retired 15 s after its last report, because a plotter stops broadcasting the route sentences when the destination is deactivated instead of saying so.
 - `ConnectionMultiplexer` — `@Observable @MainActor`; feeds several live sources into one `BoatMetricStore` at once for a "listen to everything" mode, owning one task per source, tracking each source's liveness (`SourceState`: `.connecting` / `.ended` / `.failed`) and tearing them all down together.
-- `TimedSample`, `RingBuffer<T>`, `TieredHistory`, `PressureHistory` — history primitives backing the store's `windTWS`, `sog`, `pressure`, etc.
+- `TimedSample`, `RingBuffer<T>`, `TieredHistory`, `PressureHistory` — history primitives backing the store's `windTWS`, `sog`, `vmgWind`, `pressure`, etc.
+
+**Derived navigation** — what the wire did not state, worked out from what it did.
+- `DerivedNavigation` — the leeway a two-axis log measures outright (`atan(transverse / longitudinal)`), the true wind behind a masthead unit that reports only the apparent, the tidal stream as the ground track less the water track, and both velocities made good — along the wind over the water for the trim, along the wind over the ground for the chart. `BoatMetricStore` runs them on every flush, after arbitration, and publishes each one under its own name suffixed `.computed` (`DerivedNavigation.names`): a computed figure never occupies the slot of a measured one, so it can neither mask it nor be mistaken for it, and the two can be read against each other. The angle conventions are stated on the type; a COG-derived heading is refused as an input, and the stream is filtered as a vector by `CurrentFilter`. Full rationale in [`METRIC_STORE.md`](METRIC_STORE.md#derived-values).
 
 **Clients** — talk to live data sources.
 - `SignalKClient` — REST snapshots (`snapshot(...)`), WebSocket live stream (`liveStream(...)`), and raw NDJSON delta streams over TCP / UDP (`tcpStream(...)`, `udpStream(...)`), with token- or password-based auth (`login(...)`).
 - `VictronVRMClient` — VRM Portal HTTP API: `installations()`, `diagnostics(siteId:)`, and `metrics(siteId:)` mapped onto canonical metric names nested under per-device prefixes (`battery.0.`, `solar.1.`, `tank.`, `vebus.`, `system.`). `labels(...)` fetches the installation's custom device names; `frameStream(...)` polls continuously, or takes a single snapshot when the interval is zero. `DiagnosticRecord` exposes `device`, `instance` and a `unit` stripped of its printf format.
 - `GMDSSForecastService` — official GMDSS high-seas text forecasts from the WMO WWMIWS service: `forecast(metarea:)` for a whole METAREA (1–21), or `forecast(latitude:longitude:)` which resolves the position to its METAREA and keeps the matching directional sub-bulletin. The transport is injectable (`URLSession` by default); `GMDSSForecast` / `GMDSSBulletin` carry the title, issue time, sub-area label and body text. The position resolution and sub-bulletin split are also exposed standalone — `metarea(latitude:longitude:)` and `bulletins(_:coveringLatitude:longitude:in:)` — for callers holding an already-fetched (e.g. logged) bulletin set.
 - `VesselPhotoService` — a freely-licensed vessel photograph by IMO number, via two public Wikimedia APIs: Wikidata (the ship item carrying that IMO in `P458`, and its `P18` image) then Commons (the thumbnail at the requested width, plus the photographer and licence). `photo(imo:width:)` returns a `VesselPhoto` — image URL, Commons page, vessel name, `author`, `licence` and a ready-to-render `credit` — or `nil`, which is the common case: only vessels notable enough for Wikidata *and* pictured on Commons have one (large merchant and passenger ships often, pleasure craft essentially never). A miss is never an error. Lookups are cached in memory, misses included, so revisiting a target costs nothing. **The CC licences require attribution: show `credit` wherever the image is shown.**
-- `NMEASimulator` — generates a synthetic NMEA 2000 passage as an `NMEAFrame` stream (`frameStream(route:speedKnots:timeMultiplier:loop:)`): position, COG/SOG, heading, wind, depth and AIS, along a `SimulatorRoute` (`SimulatorRoute.presets`, e.g. `.monacoToMaddalena`). `historyBackfill(...)` seeds the store with a plausible past so charts are not empty on connect. `session(route:speedKnots:timeMultiplier:updateInterval:loop:)` returns a full `NMEASession` instead: the same passage plus a simulated NMEA 2000 network — a Raymarine Evolution autopilot and two windlasses — that answers the ISO Request roll call, broadcasts its status and obeys the commands sent back on the session, so a pilot/windlass remote control can be exercised with no boat attached.
+- `NMEASimulator` — generates a synthetic NMEA 2000 passage as an `NMEAFrame` stream (`frameStream(route:speedKnots:timeMultiplier:loop:)`): position, COG/SOG, heading, wind, depth and AIS, along a `SimulatorRoute` (`SimulatorRoute.presets`, e.g. `.monacoToMaddalena`). The passage is sailed in a modelled tidal stream — about half a knot, veering slowly — so the heading and the speed through water are the vector of the course over ground minus the current, and the set, the drift, the leeway, the boat-referenced true wind and the sailing VMG (on `VPW`) all go out on the bus and agree with the track. `historyBackfill(...)` seeds the store with a plausible past so charts are not empty on connect. `session(route:speedKnots:timeMultiplier:updateInterval:loop:)` returns a full `NMEASession` instead: the same passage plus a simulated NMEA 2000 network — a Raymarine Evolution autopilot and two windlasses — that answers the ISO Request roll call, broadcasts its status and obeys the commands sent back on the session, so a pilot/windlass remote control can be exercised with no boat attached.
 - Each client also offers `static` stream factories (`SignalKClient.liveStream(config:)` / `.tcpStream(...)` / `.udpStream(...)`, `VictronVRMClient.frameStream(accessToken:siteId:...)`) that manage the underlying transport internally, so callers can pipe them straight into the store without touching the networking stack.
 
 **Transport** — NMEA over TCP / UDP / file.
@@ -202,12 +205,18 @@ frames to the clients and the metric store and let them dispatch.
 - `DeviceFallback` (with `DeviceFallback.Config`) — Apple platforms; watches the store and starts `DeviceSensors` only while a given metric (position, heading, pressure) is missing or stale, automatically standing down when network data returns.
 - `ExternalSensorFeed` — every other platform: Swift cannot reach their sensor APIs, so the **host** reads its own GPS/compass/barometer and pushes readings in — `pushLocation(latitude:longitude:altitudeMetres:speedMetresPerSecond:courseDegrees:timestamp:)`, `pushHeading(magneticDegrees:trueDegrees:timestamp:)` (also derives `magneticVariation` when both headings are given), `pushPressure(hectopascals:timestamp:)` — turning them into the exact same canonical metrics `DeviceSensors` emits, so downstream code stays platform-blind. Thread-safe (push from any thread); `stream()` yields the canonical `BoatMetric`s. This is what the bridge's `boattools_bridge_open_device_feed` / `_push_location` / `_push_heading` / `_push_pressure` wrap for non-Swift hosts (e.g. ThoosaUno's C# `DeviceSensorsService` on Android, Windows and Linux).
 
-**Curve histories** — `MetricHistories` smooths and retains the charted metrics (TWS, TWD, AWS, AWA, SOG, COG, depth, water temperature: 5 s over 1 h and 1 min over 6 h, angles by circular mean; pressure: 30 min over 48 h). `BoatMetricStore` keeps one, and the bridge opens others for hosts that merge their own connections (`boattools_bridge_history_open` / `_add` / `_series` / `_close`).
+**Curve histories** — `MetricHistories` smooths and retains the charted metrics (TWS, TWD, AWS, AWA, SOG, COG, depth, water temperature, the sailing VMG and the leeway: 5 s over 1 h and 1 min over 6 h, angles by circular mean — but not the leeway, a signed angle either side of the heading, which is averaged arithmetically; pressure: 30 min over 48 h). `BoatMetricStore` keeps one, and the bridge opens others for hosts that merge their own connections (`boattools_bridge_history_open` / `_add` / `_series` / `_close`).
 
 **Sun** — offline, no network, the same minutes on every platform.
 - `SunTimes` — sunrise, solar noon and sunset of a local day at a position (NOAA solar calculator algorithm, about a minute's accuracy up to ±72° latitude); `Horizon` selects the official events or civil / nautical / astronomical dawn and dusk; `polar` reports a day when the Sun neither rises nor sets. `SunTimes.upcoming(latitude:longitude:after:)` gives the next sunrise, solar noon and sunset as `SunEvent`s, soonest first — what the apps' Sun pill shows. The bridge exposes them as `boattools_bridge_sun_times` and `boattools_bridge_sun_upcoming`.
 
 **Parsing** — most parsers are internal. The one exposed type:
+**Tidal streams** — predicted, offline, from a harmonic atlas. See [`TIDAL_STREAMS.md`](TIDAL_STREAMS.md).
+
+- `TidalStreamAtlas` — reads a converted FES2014a current atlas and predicts the stream at a position and instant, as a set and a drift in the same convention the measured stream uses. The expensive half of a prediction does not depend on position, so `TidalAstronomy(date:)` can be worked out once and passed in for a whole chart's worth of points. A node ashore drops out of the interpolation and the rest take up its weight; the components are stored in phase and in quadrature because a phase cannot be interpolated. A prediction is a forecast, so it never enters `BoatMetricStore`.
+- `TidalConstituent` / `TidalAstronomy` — the harmonic machinery: five Doodson coefficients per constituent with the speed derived from them rather than tabulated beside them, Schureman's nodal corrections for the Moon's 18.6-year node, and the equilibrium argument referred to Greenwich mean noon. 33 constituents; the corrections are cross-checked against Doodson and Warburg's published series.
+- `Scripts/fes-currents-to-atlas.py` — cuts a box out of the FES NetCDF files and writes the compact format the reader takes. The atlas data is not redistributable with this library: see [`TIDAL_STREAMS.md`](TIDAL_STREAMS.md#getting-the-data).
+
 - `NMEA0183Parser` — stateless sentence parser used by the CLI to filter decoded vs unknown sentence types. NMEA 2000, AIS, SeaSmart, Canboat, iKonvert and YD RAW decoders are reached indirectly through `NMEATransport`. Full decoder coverage in [`DECODERS.md`](DECODERS.md).
 
 ## Metric store design
@@ -217,6 +226,8 @@ How decoded values are normalised, prioritised across talkers, deduplicated and 
 - [BoatTools — Metric Store Design](METRIC_STORE.md)
   - [Architecture overview](METRIC_STORE.md#architecture-overview)
   - [Priority tables](METRIC_STORE.md#priority-tables)
+  - [Derived values](METRIC_STORE.md#derived-values)
+  - [Value lifetime](METRIC_STORE.md#value-lifetime)
   - [Non-numeric data](METRIC_STORE.md#non-numeric-data)
   - [Complete `metrics` dictionary coverage](METRIC_STORE.md#complete-metrics-dictionary-coverage)
   - [Multi-talker conflict resolution](METRIC_STORE.md#multi-talker-conflict-resolution)
@@ -236,6 +247,18 @@ Which NMEA 0183 sentences, NMEA 2000 PGNs and Signal K paths `BoatToolsKit` deco
   - [Index by canonical metric](DECODERS.md#index-by-canonical-metric)
   - [Transmitted frames (outbound)](DECODERS.md#transmitted-frames-outbound) — the pilot / windlass / roll-call frames the library sends
 
+## Tidal stream prediction
+
+Where the atlas comes from, how it is converted, the file format and the harmonic maths behind a predicted stream. Full document: [`TIDAL_STREAMS.md`](TIDAL_STREAMS.md).
+
+- [BoatTools — Tidal streams](TIDAL_STREAMS.md)
+  - [Getting the data](TIDAL_STREAMS.md#getting-the-data) — and why FES2014a rather than the newest FES
+  - [Converting it](TIDAL_STREAMS.md#converting-it)
+  - [The file format](TIDAL_STREAMS.md#the-file-format)
+  - [Predicting with it](TIDAL_STREAMS.md#predicting-with-it)
+  - [How the prediction works](TIDAL_STREAMS.md#how-the-prediction-works)
+  - [What it cannot tell you](TIDAL_STREAMS.md#what-it-cannot-tell-you)
+
 ## Commands
 
 ```
@@ -248,6 +271,7 @@ boattools vrm        — Victron VRM cloud
 boattools discover   — LAN discovery via Bonjour/mDNS
 boattools gmdss      — official GMDSS high-seas forecasts (WMO WWMIWS)
 boattools simulate   — replay a synthetic NMEA 2000 passage
+boattools tide       — predicted tidal streams from a converted FES atlas
 boattools --version  — print the version string
 ```
 
@@ -602,8 +626,8 @@ Met-ocean Information and Warning Service (WWMIWS).
 ### Simulate a synthetic NMEA 2000 passage
 
 Streams a realistic NMEA 2000 passage (position, COG/SOG, heading, wind, depth,
-AIS…) from the built-in simulator — handy for exercising downstream tools with
-no hardware. `--fast` speeds up the *movement* only; the reported SOG stays
+set and drift, leeway, the sailing VMG, AIS…) from the built-in simulator —
+handy for exercising downstream tools with no hardware. `--fast` speeds up the *movement* only; the reported SOG stays
 realistic.
 
 ```sh
@@ -611,3 +635,20 @@ realistic.
 ./boattools simulate                              # Monaco → La Maddalena at 6 kn
 ./boattools simulate --speed 8 --fast 50          # faster passage, fast-forwarded
 ```
+
+### Predicted tidal streams
+
+Reads an atlas converted from FES2014a and predicts the stream offline — a
+forecast, not a measurement, and no part of the metric store. The atlas data is
+not shipped with the library: see
+[`TIDAL_STREAMS.md`](TIDAL_STREAMS.md#getting-the-data) for where it comes from
+and how to cut a box out of it.
+
+```sh
+./boattools tide --atlas channel.btsa --info                      # grid and constituents
+./boattools tide --atlas channel.btsa --lat 48.6 --lon=-5.1       # the stream now
+./boattools tide --atlas channel.btsa --lat 48.6 --lon=-5.1 --hours 12
+```
+
+A negative longitude needs `--lon=-5.1` rather than `--lon -5.1`, or the
+argument parser reads it as a flag.

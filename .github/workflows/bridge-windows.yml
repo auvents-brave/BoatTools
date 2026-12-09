@@ -75,6 +75,10 @@ jobs:
       - name: Install libcurl (websockets feature, static)
         run: vcpkg install curl[websockets]:${{ matrix.triplet }}
 
+      - name: Settle the name of zlib's static library
+        shell: pwsh
+        run: ./BoatTools/Scripts/alias-zlib.ps1 -Triplet ${{ matrix.triplet }}
+
       - name: Build SthenoBridge
         working-directory: Stheno/Bridge
         run: swift build -c release

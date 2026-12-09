@@ -36,6 +36,10 @@ jobs:
       # boattools.exe is self-contained — no libcurl/zlib DLLs to ship.
       - name: Install libcurl (websockets feature, static)
         run: vcpkg install curl[websockets]:x64-windows-static-md
+
+      - name: Settle the name of zlib's static library
+        shell: pwsh
+        run: ./Scripts/alias-zlib.ps1 -Triplet x64-windows-static-md
       - name: Generate version
         shell: bash
         run: bash Scripts/version.sh Sources/BoatTools/Version.generated.swift

@@ -346,6 +346,17 @@ private enum PriorityResolver {
 			"waypoint.lat", "waypoint.lon":
 			return navRank(source)
 
+		// --- 9b. Current, leeway and the sailing VMG ---
+		case "navigation.currentSet", "navigation.currentSet.magnetic",
+			"navigation.currentDrift":
+			return currentRank(source)
+
+		case "navigation.leeway":
+			return leewayRank(source)
+
+		case "navigation.vmgWind":
+			return vmgWindRank(source)
+
 		// --- 10. Atmosphere ---
 		case "pressure.atmospheric":
 			return atmosphereRank(
@@ -398,6 +409,7 @@ private enum PriorityResolver {
 		case .nmea0183(_, type: "VTG"): return 20
 		case .nmea0183(_, type: "RMC"): return 30
 		case .nmea0183(_, type: "VBW"): return 40  // longitudinal ground speed only (SOG; no COG)
+		case .nmea2000(pgn: 130577): return 45  // Direction Data — a by-product of the current pair
 		case .signalK: return 50
 		default: return 100
 		}
@@ -408,6 +420,7 @@ private enum PriorityResolver {
 		case .nmea2000(pgn: 128259): return 10  // Speed
 		case .nmea0183(_, type: "VHW"): return 20  // dedicated water-speed sentence
 		case .nmea0183(_, type: "VBW"): return 30  // longitudinal water speed
+		case .nmea2000(pgn: 130577): return 35  // Direction Data — a by-product of the current pair
 		case .signalK: return 40
 		default: return 100
 		}
@@ -419,6 +432,7 @@ private enum PriorityResolver {
 		case .nmea0183(_, type: "HDT"): return 20
 		case .nmea0183(_, type: "HDG"): return 30
 		case .nmea0183(_, type: "HDM"): return 40
+		case .nmea2000(pgn: 130577): return 45  // Direction Data — a by-product of the current pair
 		case .signalK: return 50
 		default: return 100
 		}
@@ -480,6 +494,7 @@ private enum PriorityResolver {
 		switch s {
 		case .nmea2000(pgn: 129284): return 10  // Navigation Data
 		case .nmea0183(_, type: "APB"): return 20
+		case .nmea0183(_, type: "WCV"): return 25  // closure velocity and nothing else
 		case .nmea0183(_, type: "RMB"): return 30
 		case .nmea0183(_, type: "BWC"),
 			.nmea0183(_, type: "BWR"):
@@ -490,6 +505,53 @@ private enum PriorityResolver {
 	}
 
 	/// Atmosphere rank — caller specifies which PGNs and NMEA sentence types are rank-1 and rank-2.
+	/// Set and drift. The rapid-update PGN exists for nothing else, so it leads;
+	/// Direction Data carries the same pair among five other fields, and VDR is
+	/// the only 0183 sentence that states a current at all.
+	private static func currentRank(_ s: SourceKind) -> Int {
+		switch s {
+		case .nmea2000(pgn: 129291): return 10  // Set & Drift, Rapid Update
+		case .nmea2000(pgn: 130577): return 20  // Direction Data
+		case .nmea0183(_, type: "VDR"): return 30
+		case .signalK: return 40
+		default: return 100
+		}
+	}
+
+	/// Leeway. One PGN states it; no 0183 sentence does.
+	private static func leewayRank(_ s: SourceKind) -> Int {
+		switch s {
+		case .nmea2000(pgn: 128000): return 10  // Leeway Angle
+		case .signalK: return 20
+		default: return 100
+		}
+	}
+
+	/// Speed made good along the wind axis — the sailing VMG, which only VPW
+	/// carries on the wire.
+	private static func vmgWindRank(_ s: SourceKind) -> Int {
+		switch s {
+		case .nmea0183(_, type: "VPW"): return 10
+		case .signalK: return 20
+		default: return 100
+		}
+	}
+
+	/// How long a value stays published after the last report of it, or `nil`
+	/// when it holds until the source is dropped.
+	///
+	/// Most metrics hold indefinitely: an echo sounder that goes quiet has not
+	/// said the water got deeper, and the last sounding beats nothing. The
+	/// `navigation.` family is the exception — a plotter simply stops
+	/// broadcasting it when the navigator deactivates the destination, so a
+	/// closing velocity on a waypoint nobody is steering for would sit on the
+	/// display for the rest of the passage. Every member of the family is
+	/// repeated at least every few seconds while it is live, so the horizon is
+	/// generous.
+	static func lifetime(for name: String) -> TimeInterval? {
+		name.hasPrefix("navigation.") ? 15 : nil
+	}
+
 	private static func atmosphereRank(pgns: [UInt32], nmea0183Types: [String], source: SourceKind) -> Int {
 		switch source {
 		case .nmea2000(let pgn) where pgns.contains(pgn): return 10
@@ -631,6 +693,10 @@ public final class BoatMetricStore {
 	public var depthHist: TieredHistory { histories.depth }
 	/// Water temperature — 5 s / 1 min two-tier history.
 	public var waterTemp: TieredHistory { histories.waterTemp }
+	/// Speed made good along the wind axis — 5 s / 1 min two-tier history.
+	public var vmgWind: TieredHistory { histories.vmgWind }
+	/// Leeway angle — 5 s / 1 min two-tier history.
+	public var leeway: TieredHistory { histories.leeway }
 	/// Atmospheric pressure — 30 min samples over 48 hours.
 	public var pressure: PressureHistory { histories.pressure }
 
@@ -697,6 +763,8 @@ public final class BoatMetricStore {
 		activeWaypointNumber = nil
 		routeWaypointNames.removeAll()
 		headingDerivedFromCOG = false
+		// The smoothed stream belongs to the previous source as well.
+		currentFilter.reset()
 		clearAIS()
 	}
 
@@ -878,6 +946,15 @@ public final class BoatMetricStore {
 		pruneAISTargets(now: now)
 	}
 
+	/// Publishes what has been collected without waiting for the timer.
+	///
+	/// Source arbitration happens at a flush, not as frames arrive, so a test
+	/// that feeds competing sources has to ask for one. Internal: a seam for
+	/// the tests, not part of the public surface.
+	func flushNow(at now: Date = Date()) {
+		flush(at: now)
+	}
+
 	/// Whether `metrics["HDG.true"]` currently holds a COG-derived fallback
 	/// heading (used as a last resort when no NMEA/NMEA 2000 heading and no
 	/// device compass are available).
@@ -905,6 +982,13 @@ public final class BoatMetricStore {
 			feedHistory(name: m.name, value: m.value, at: now)
 		}
 
+		// Retire the values whose source has stopped saying them, so the route
+		// read-outs fall away with the destination rather than freezing.
+		metrics = metrics.filter { name, metric in
+			guard let lifetime = PriorityResolver.lifetime(for: name) else { return true }
+			return now.timeIntervalSince(metric.timestamp) < lifetime
+		}
+
 		// Last-resort heading: when neither a NMEA/NMEA 2000 heading nor the
 		// device compass provides HDG, fall back to COG (course over ground) so
 		// consumers always have a heading. It is refreshed on every flush and is
@@ -929,6 +1013,8 @@ public final class BoatMetricStore {
 			satellites[report.constellation] = report.satellites
 		}
 
+		deriveNavigation(at: now)
+
 		#if canImport(Darwin)
 			writeAppGroupSnapshot(at: now)
 		#endif
@@ -936,6 +1022,107 @@ public final class BoatMetricStore {
 
 	private func feedHistory(name: String, value: Double, at now: Date) {
 		histories.add(name: name, value: value, at: now)
+	}
+
+	// MARK: Derived values
+
+	/// Smooths the computed tidal stream from one flush to the next.
+	private var currentFilter = CurrentFilter()
+
+	/// Works out the values the network does not state — or states alongside —
+	/// and publishes them under their ``DerivedNavigation/suffix`` names.
+	///
+	/// This runs after arbitration, so it reads resolved values, and it rebuilds
+	/// every derived metric from scratch, so none can go stale and none can ever
+	/// occupy the slot of a measured one.
+	///
+	/// A measured `navigation.leeway` is taken to follow the same convention as
+	/// the one derived here — positive to starboard, so `waterTrack = heading +
+	/// leeway`. PGN 128000 does not state its sign convention, so that is an
+	/// assumption, and a source that disagrees would tilt the computed stream by
+	/// twice the leeway.
+	private func deriveNavigation(at now: Date) {
+		for name in DerivedNavigation.names { metrics[name] = nil }
+
+		func value(_ name: String) -> Double? { metrics[name]?.value }
+		func publish(_ name: String, _ value: Double, _ unit: String) {
+			metrics[name + DerivedNavigation.suffix] = BoatMetric(
+				name: name + DerivedNavigation.suffix, value: value, unit: unit, timestamp: now)
+		}
+
+		// A COG-derived heading is not a heading: feeding it back in would turn
+		// the computed stream into a bare speed difference along the course.
+		let heading: Double? = {
+			if !headingDerivedFromCOG, let trueHeading = value("HDG.true") { return trueHeading }
+			if let magnetic = value("HDG.magnetic"), let variation = value("magneticVariation") {
+				return DerivedNavigation.normalise(magnetic + variation)
+			}
+			return nil
+		}()
+		let stw = value("STW")
+		let cog = value("COG")
+		let sog = value("SOG")
+
+		// Leeway, where a two-axis log reports the athwartships component.
+		var leeway = value("navigation.leeway")
+		if let transverse = value("speed.water.transverse"), let stw,
+			let measured = DerivedNavigation.leeway(transverseWater: transverse, speedThroughWater: stw)
+		{
+			publish("navigation.leeway", measured, "°")
+			if leeway == nil { leeway = measured }
+		}
+
+		// The track through the water: the heading, bent by the leeway.
+		let waterTrack = heading.map { DerivedNavigation.normalise($0 + (leeway ?? 0)) }
+
+		// The true wind from the apparent, in both references.
+		var waterWind: (speed: Double, direction: Double)?
+		var groundWind: (speed: Double, direction: Double)?
+		if let apparentSpeed = value("AWS"), let apparentAngle = value("AWA"), let heading {
+			if let waterTrack, let stw {
+				waterWind = DerivedNavigation.trueWind(
+					apparentSpeed: apparentSpeed, apparentAngle: apparentAngle,
+					heading: heading, track: waterTrack, speed: stw)
+			}
+			if let cog, let sog {
+				groundWind = DerivedNavigation.trueWind(
+					apparentSpeed: apparentSpeed, apparentAngle: apparentAngle,
+					heading: heading, track: cog, speed: sog)
+			}
+		}
+		if let waterWind, let heading {
+			publish("TWS", waterWind.speed, "kn")
+			publish("TWD", waterWind.direction, "°")
+			// Off the bow, the way an instrument reports it.
+			publish("TWA", DerivedNavigation.signed(waterWind.direction - heading), "°")
+		}
+
+		// The tidal stream.
+		if let waterTrack, let stw, let cog, let sog {
+			let components = DerivedNavigation.streamComponents(
+				courseOverGround: cog, speedOverGround: sog,
+				waterTrack: waterTrack, speedThroughWater: stw)
+			let stream = currentFilter.update(east: components.east, north: components.north, at: now)
+			publish("navigation.currentSet", stream.set, "°")
+			publish("navigation.currentDrift", stream.drift, "kn")
+		}
+
+		// Both velocities made good: along the wind over the water for the trim,
+		// along the wind over the ground for the chart. The wind a source states
+		// stands in where the apparent is missing, whatever its own reference.
+		let statedWind =
+			value("TWD")
+			?? heading.flatMap { h in value("TWA").map { DerivedNavigation.normalise(h + $0) } }
+		if let waterTrack, let stw, let wind = waterWind?.direction ?? statedWind {
+			publish(
+				"navigation.vmgWind",
+				DerivedNavigation.velocityMadeGood(speed: stw, track: waterTrack, windDirection: wind), "kn")
+		}
+		if let cog, let sog, let wind = groundWind?.direction ?? statedWind {
+			publish(
+				"navigation.vmgWindGround",
+				DerivedNavigation.velocityMadeGood(speed: sog, track: cog, windDirection: wind), "kn")
+		}
 	}
 
 	/// Pre-fills a metric's curve history with synthetic past samples, so graphs

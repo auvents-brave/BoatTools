@@ -19,12 +19,16 @@ NMEATransport / SignalKClient
         │
         │  FlushResult { metrics, aisTargets, satelliteReports }
         ▼
+  DerivedNavigation       ← computes what the wire did not state, as `.computed`
+        │
+        ▼
   BoatMetricStore                   ← @Observable, one instance per app
     ├── metrics: [String: BoatMetric]       ← all numeric values, always best known
     ├── aisTargets: [Int: AISTarget]         ← keyed by MMSI, updated on every report
     ├── satellites: [String: [SatelliteInfo]] ← keyed by constellation name
     ├── WindHistory                          ← two-tier ring buffer (5 s / 1 min samples)
     ├── NavHistory (SOG, COG, depth, temp.water)  ← same two-tier scheme
+    ├── PerformanceHistory (vmgWind, leeway) ← same two-tier scheme
     └── PressureHistory                      ← single ring buffer (30 min samples, 48 h)
 ```
 
@@ -34,7 +38,7 @@ NMEATransport / SignalKClient
 - Some older instruments transmit both `APA` and `APB` for compatibility; we want to see both before deciding.
 - Multi-talker conflicts (two GPS sources) need to be resolved on the same data window.
 
-Within the window every received `BoatMetric` is tagged with its **source sentence / PGN / Signal K path**. At flush time the priority resolver picks one value per canonical metric name.
+Within the window every received `BoatMetric` is tagged with its **source sentence / PGN / Signal K path**. At flush time the priority resolver picks one value per canonical metric name, and drops the values whose source has stopped saying them (see [Value lifetime](#value-lifetime)).
 
 ---
 
@@ -192,6 +196,53 @@ This is the clearest example of the **backwards-compatibility pattern**: instrum
 | 4 | NMEA 0183 `BWC` / `BWR` |
 | 5 | Signal K `navigation.courseRhumbline.*` |
 
+`navigation.vmg` — the closing velocity on the active waypoint — also comes
+from `WCV`, which exists for nothing else and therefore ranks between `APB`
+and `RMB`.
+
+Every metric in this family is retired **15 seconds** after its last report,
+so a route read-out falls away with the destination: see
+[Value lifetime](#value-lifetime).
+
+---
+
+### 9b — Current, leeway and the sailing VMG
+
+Three quantities a source either states outright or not at all — nothing here
+is computed from the others.
+
+**Set and drift** (`navigation.currentSet`, `navigation.currentSet.magnetic`,
+`navigation.currentDrift`) — the set is the direction the water flows
+*towards*, the opposite convention to the wind:
+
+| Rank | Source |
+|------|--------|
+| 1 | PGN `129291` Set & Drift, Rapid Update |
+| 2 | PGN `130577` Direction Data |
+| 3 | NMEA 0183 `VDR` |
+| 4 | Signal K `environment.current.*` |
+
+**Leeway** (`navigation.leeway`), signed, the angle between the heading and the
+track through the water:
+
+| Rank | Source |
+|------|--------|
+| 1 | PGN `128000` Leeway Angle |
+| 2 | Signal K `navigation.leewayAngle` |
+
+**The sailing VMG** (`navigation.vmgWind`), signed, positive to windward — the
+component of the boat's speed along the wind axis:
+
+| Rank | Source |
+|------|--------|
+| 1 | NMEA 0183 `VPW` |
+| 2 | Signal K `performance.velocityMadeGood` |
+
+> No PGN carries the sailing VMG. The whole canboat database holds exactly one
+> VMG-like field, the Waypoint Closing Velocity of PGN `129284`, which is the
+> other quantity — `navigation.vmg`. On NMEA 2000 alone, `navigation.vmgWind`
+> stays absent, and the apps show no sailing VMG rather than inventing one.
+
 ---
 
 ### 10 — Atmosphere / environment
@@ -208,6 +259,90 @@ This is the clearest example of the **backwards-compatibility pattern**: instrum
 ### 11 — Engine, battery, tanks
 
 No conflicts expected (each metric is keyed by instance index). Pass through directly.
+
+---
+
+## Derived values
+
+Some of what a navigator wants is not on the wire at all. A masthead unit may
+report only the apparent wind; no instrument states a current unless something
+upstream has already worked it out; and the sailing VMG has no PGN. So after
+arbitration the store computes what it can from what it resolved, in
+`DerivedNavigation`.
+
+**Every computed value is published under its own name, suffixed
+`.computed`.** It never occupies the slot of a measured metric, so it can
+neither mask one nor be mistaken for one, and the two sit side by side for
+comparison. Nothing in the priority tables above applies to them; they are not
+candidates, they are conclusions.
+
+| Metric | From | Notes |
+|---|---|---|
+| `navigation.leeway.computed` | `speed.water.transverse` + `STW` | `atan(transverse / longitudinal)`. A *measurement*, not a model — only Doppler and ultrasonic logs report the athwartships component |
+| `TWS.computed`, `TWD.computed`, `TWA.computed` | `AWS`, `AWA`, `STW`, heading (+ leeway) | vector subtraction of the boat's motion. Water-referenced: the wind the sails feel, and the one a polar is drawn against |
+| `navigation.currentSet.computed`, `navigation.currentDrift.computed` | `COG`, `SOG`, `STW`, heading (+ leeway) | ground track less water track, filtered — see below |
+| `navigation.vmgWind.computed` | `STW`, water track, wind direction | `STW · cos(TWA)`, signed, positive to windward |
+| `navigation.vmgWindGround.computed` | `SOG`, `COG`, wind direction | the same projection over the ground: what actually closes a windward mark |
+
+Three things make the difference between a figure worth showing and noise:
+
+**The angle conventions.** Directions are degrees true over 0…360; angles off
+the bow are signed, positive to starboard; and the leeway is the angle from the
+heading to the track through the water, so `waterTrack = heading + leeway`. PGN
+128000 does not state its sign convention, so a measured leeway is *assumed* to
+follow the same one — a source that disagrees would tilt the computed stream by
+twice the leeway.
+
+**The heading has to be a heading.** The store publishes a COG-derived
+`HDG.true` as a last resort (see [Architecture overview](#architecture-overview)),
+and feeding that back in would turn the computed stream into a bare speed
+difference along the course. The derivation refuses it and falls back to
+`HDG.magnetic` + `magneticVariation`, or abstains. There is no geomagnetic model
+in the library, so without a variation on the wire a magnetic-only heading
+yields nothing.
+
+**The stream needs filtering.** It is a small difference of two large vectors:
+a heading error of 5° at 6 knots is worth half a knot of phantom stream, and the
+hundredth-of-a-knot step the speed PGNs quantise to is worth a degree and a half
+of set. `CurrentFilter` runs an exponential filter over the east and north
+components — never over the angle, whose arithmetic mean of 355° and 5° is 180°,
+the reciprocal — with a one-minute time constant: enough to ride out GPS and log
+noise, short enough to follow a stream that turns over hours. The first sample
+passes through unfiltered so a fresh connection shows a stream at once, and
+`clear()` resets it with the source.
+
+What is *not* derived, and why: the leeway from a heel coefficient (`K · heel /
+STW²`) needs a per-boat `K`, so it belongs to the host application's settings
+rather than here; and a predicted tidal stream from a harmonic atlas is a
+forecast, not a measurement, and has no business in a store fed by the boat's
+own instruments. The prediction lives in `TidalStreamAtlas` instead, documented
+in [TIDAL_STREAMS.md](TIDAL_STREAMS.md), and writes nothing here: the measured
+stream and the predicted one are two independent accounts of the same water,
+which is worth more than either dressed up as the other.
+
+---
+
+## Value lifetime
+
+A value is normally published until the source is dropped: an echo sounder that
+goes quiet has not said the water got deeper, and the last sounding beats
+nothing at all.
+
+The `navigation.` family is the exception. A plotter does not announce that the
+navigator has deactivated the destination — it simply stops broadcasting the
+route sentences. Without a horizon, a closing velocity on a waypoint nobody is
+steering for would sit frozen on the display for the rest of the passage. So
+every `navigation.` metric is retired **15 seconds** after its last report,
+dropped at the flush that notices it. Each member of the family is repeated at
+least every few seconds while it is live, so the horizon is generous.
+
+| Prefix | Lifetime after the last report |
+|---|---|
+| `navigation.` | 15 s |
+| everything else | until `clear()` |
+
+A read-out therefore falls away with the destination and comes back the moment
+one is activated, with no special case anywhere in the UI.
 
 ---
 
@@ -245,6 +380,8 @@ The `metrics` dict holds **every** `BoatMetric` produced by the priority resolve
 | Battery (per instance) | `battery.0.voltage`, `battery.0.soc`, … |
 | Tanks (per instance) | `fuel.0.level`, `water.0.level`, `blackwater.0.level`, … |
 | Autopilot / routing | `navigation.xte`, `navigation.bearingToDest`, `navigation.distanceToWaypoint`, `navigation.vmg` |
+| Performance | `navigation.vmgWind`, `navigation.currentSet`, `navigation.currentSet.magnetic`, `navigation.currentDrift`, `navigation.leeway` |
+| Computed | `TWS.computed`, `TWD.computed`, `TWA.computed`, `navigation.leeway.computed`, `navigation.currentSet.computed`, `navigation.currentDrift.computed`, `navigation.vmgWind.computed`, `navigation.vmgWindGround.computed` |
 | Waypoint | `waypoint.lat`, `waypoint.lon` |
 | Log | `log.total`, `log.trip` |
 | Time | `utc.timestamp` |
@@ -314,8 +451,12 @@ Each tier is a **ring buffer**. The 5-second tier accumulates raw values and flu
 | `COG` | Course over ground (circular mean) |
 | `depth` | Water depth |
 | `temperature.water` | Water temperature |
+| `navigation.vmgWind` | The sailing VMG (arithmetic mean — a signed speed) |
+| `navigation.leeway` | Leeway angle (arithmetic mean, **not** circular) |
 
 > `depth` and `temperature.water` are included: depth trend matters near shoaling water; water temperature matters for current boundaries.
+>
+> `navigation.vmgWind` and `navigation.leeway` are the two performance curves: whether a change of trim or of course actually paid is a question about the last hour, not about the current second. Both are signed and both are averaged arithmetically — a circular mean would read a leeway of −6° as 354°.
 
 ### Pressure history
 
@@ -356,6 +497,8 @@ Everything described above is implemented in `BoatToolsKit`:
 - `FrameCollector` and `PriorityResolver` (internal) drive the 1-second window and produce a `FlushResult` on each tick.
 - `RingBuffer<T>`, `TieredHistory`, `PressureHistory` are public history primitives.
 - `BoatMetricStore.isStale(_:)` reports staleness; targets older than 10 minutes are flagged, 30 minutes removed.
+- `PriorityResolver.lifetime(for:)` gives each metric its horizon; the flush drops the values past it.
+- `DerivedNavigation` (public) holds the formulas and the names it produces; `CurrentFilter` (internal) smooths the computed stream. The store rebuilds every derived value on each flush, after arbitration.
 - The Darwin AppGroup JSON snapshot is written from `BoatMetricStore.flushSharedDefaults()` whenever a non-nil `appGroupID` was passed to `init`.
 
 To feed the store from a transport, use one of the async-stream piping helpers on `BoatMetricStore`:
