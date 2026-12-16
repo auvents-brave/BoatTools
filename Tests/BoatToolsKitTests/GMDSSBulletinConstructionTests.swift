@@ -35,3 +35,30 @@ import BoatToolsKit
 	#expect(forecast.issued == "2026-06-22 17:57:41")
 	#expect(forecast.bulletins.map(\.id) == ["WEST / HIGH SEAS FORECAST", "EAST / HIGH SEAS FORECAST"])
 }
+
+@Test func constructsMetareaFromPublicInitialiser() {
+	let area = GMDSSForecastService.Metarea(
+		number: 8, minLat: -40, maxLat: 0, minLon: 40, maxLon: 100)
+	#expect(area.number == 8)
+	#expect(area.minLat == -40)
+	#expect(area.maxLat == 0)
+	#expect(area.minLon == 40)
+	#expect(area.maxLon == 100)
+}
+
+@Test func filtersBulletinsAgainstAConstructedMetarea() {
+	// No known issuing-service boundary for METAREA 8, so the split falls on the
+	// box's mid-meridian — 70°E for this box.
+	let area = GMDSSForecastService.Metarea(
+		number: 8, minLat: -40, maxLat: 0, minLon: 40, maxLon: 100)
+	let bulletins = [
+		GMDSSBulletin(label: "WEST / HIGH SEAS FORECAST", lines: ["west body"]),
+		GMDSSBulletin(label: "EAST / HIGH SEAS FORECAST", lines: ["east body"]),
+	]
+	let west = GMDSSForecastService.bulletins(
+		bulletins, coveringLatitude: -20, longitude: 50, in: area)
+	#expect(west.map(\.id) == ["WEST / HIGH SEAS FORECAST"])
+	let east = GMDSSForecastService.bulletins(
+		bulletins, coveringLatitude: -20, longitude: 90, in: area)
+	#expect(east.map(\.id) == ["EAST / HIGH SEAS FORECAST"])
+}
