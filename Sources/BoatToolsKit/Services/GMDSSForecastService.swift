@@ -16,6 +16,15 @@ public struct GMDSSBulletin: Sendable, Identifiable {
 	/// The bulletin body, line by line in document order.
 	public let lines: [String]
 
+	/// Creates a bulletin.
+	/// - Parameters:
+	///   - label: The sub-area label, e.g. `"WEST / HIGH SEAS FORECAST"`.
+	///   - lines: The bulletin body, line by line in document order.
+	public init(label: String, lines: [String]) {
+		self.label = label
+		self.lines = lines
+	}
+
 	/// Stable identity, derived from the sub-area ``label``.
 	public var id: String { label }
 
@@ -38,6 +47,19 @@ public struct GMDSSForecast: Sendable {
 	public let issued: String
 	/// The bulletins, one per issuing service / directional sub-area.
 	public let bulletins: [GMDSSBulletin]
+
+	/// Creates a bulletin set.
+	/// - Parameters:
+	///   - metarea: METAREA number, 1…21.
+	///   - title: Service title, e.g. `"Bulletinset for METAREA 3"`.
+	///   - issued: The set's server timestamp, e.g. `"2026-06-22 17:57:41"`.
+	///   - bulletins: The bulletins, one per issuing service / directional sub-area.
+	public init(metarea: Int, title: String, issued: String, bulletins: [GMDSSBulletin]) {
+		self.metarea = metarea
+		self.title = title
+		self.issued = issued
+		self.bulletins = bulletins
+	}
 }
 
 /// An error from ``GMDSSForecastService``.
@@ -160,6 +182,22 @@ public struct GMDSSForecastService: Sendable {
 		public let number: Int
 		/// The bounding box edges, in degrees of latitude and longitude.
 		public let minLat, maxLat, minLon, maxLon: Double
+
+		/// Creates a METAREA and its bounding box.
+		/// - Parameters:
+		///   - number: METAREA number, 1…21.
+		///   - minLat: The box's southern edge, in degrees of latitude.
+		///   - maxLat: The box's northern edge, in degrees of latitude.
+		///   - minLon: The box's western edge, in degrees of longitude.
+		///   - maxLon: The box's eastern edge, in degrees of longitude.
+		public init(number: Int, minLat: Double, maxLat: Double, minLon: Double, maxLon: Double) {
+			self.number = number
+			self.minLat = minLat
+			self.maxLat = maxLat
+			self.minLon = minLon
+			self.maxLon = maxLon
+		}
+
 		func contains(_ lat: Double, _ lon: Double) -> Bool {
 			lat >= minLat && lat <= maxLat && lon >= minLon && lon <= maxLon
 		}
