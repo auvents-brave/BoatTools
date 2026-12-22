@@ -4,7 +4,7 @@ import Testing
 @testable import BoatToolsKit
 
 /// Writes an update file amending ``SyntheticCell``.
-private struct SyntheticUpdate {
+struct SyntheticUpdate {
 	var name = "SYNTH001.001"
 	var edition = "3"
 	var number = "1"
@@ -14,8 +14,9 @@ private struct SyntheticUpdate {
 		var file = ExchangeFile()
 		file.kinds =
 			SyntheticCell.kinds.filter { $0.tag != "DSPM" }
-			+ [("VRPC", "VPUI!VPIX!NVPT"), ("SGCC", "CCUI!CCIX!CCNC"), ("FFPC", "FFUI!FFIX!NFPT"),
-				("FSPC", "FSUI!FSIX!NSPT")
+			+ [
+				("VRPC", "VPUI!VPIX!NVPT"), ("SGCC", "CCUI!CCIX!CCNC"), ("FFPC", "FFUI!FFIX!NFPT"),
+				("FSPC", "FSUI!FSIX!NSPT"),
 			].map { tag, names in
 				.init(tag: tag, name: "control", arrayDescriptor: names, formatControls: "(b11,2b12)")
 			}
@@ -29,9 +30,9 @@ private struct SyntheticUpdate {
 	}
 
 	static func feature(
-		_ identifier: UInt32 = 1, version: UInt16 = 2, instruction: UInt8 = 3
+		_ identifier: UInt32 = 1, version: UInt16 = 2, instruction: UInt8 = 3, primitive: UInt8 = 3
 	) -> (tag: String, content: [UInt8]) {
-		let object: [UInt8] = [3, 1] + octets(UInt16(42))
+		let object: [UInt8] = [primitive, 1] + octets(UInt16(42))
 		return ("FRID", [100] + octets(identifier) + object + octets(version) + [instruction])
 	}
 

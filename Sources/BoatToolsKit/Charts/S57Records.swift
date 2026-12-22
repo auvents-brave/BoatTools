@@ -127,7 +127,7 @@ public enum S57GeometricPrimitive: Int, Sendable, Hashable {
 	case area = 3
 	/// No shape at all: the feature says something about the data or gathers
 	/// other features together.
-	case none = 255
+	case noGeometry = 255
 }
 
 /// What an update file asks be done with a record, as `RUIN` names it. A base
@@ -292,7 +292,8 @@ public struct S57Feature: Sendable {
 	/// The object class code the record declares, kept whether or not the
 	/// catalogue knows it.
 	public let objectCode: Int
-	/// The shape the feature takes.
+	/// The shape the feature takes, or `nil` if the record gives a code the
+	/// standard does not define.
 	public let primitive: S57GeometricPrimitive?
 	/// The display group the producer put the feature in: 1 for a feature
 	/// that fills the plane without gaps, 2 for everything else.
