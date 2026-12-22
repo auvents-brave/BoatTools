@@ -172,3 +172,190 @@ struct ENCCellTests {
 		#expect(((-70.8)...(-70.6)).contains(try #require(bounds["WLON"]?.doubleValue)))
 	}
 }
+
+/// Holds the S-57 decoder against the same cell, at the layer above the
+/// carrier format: object classes, typed attributes and the pointers that
+/// join a feature to its geometry.
+@Suite("S-57 on a real cell")
+struct S57ENCCellTests {
+
+	private func cell() throws -> S57Cell {
+		let url = try #require(
+			Bundle.module.url(forResource: "US5MA28M", withExtension: "000"),
+			"the fixture is missing from the test bundle")
+		return try S57Cell(contentsOf: url)
+	}
+
+	@Test func `the cell's own tally of its records agrees with what was read`() throws {
+		// S-57 has a producer count its own records, so reading them and
+		// comparing is a check on the decoder that needs nothing outside the
+		// file — including on which classes count as meta and which as
+		// geographic, since the producer tallies those separately.
+		let cell = try cell()
+		let declared = try #require(cell.identification.declaredCounts)
+		#expect(cell.countedRecords == declared)
+		#expect(
+			declared
+				== S57RecordCounts(
+					metaFeatures: 7,
+					cartographicFeatures: 0,
+					geographicFeatures: 104,
+					collectionFeatures: 0,
+					isolatedNodes: 33,
+					connectedNodes: 84,
+					edges: 107,
+					faces: 0
+				))
+	}
+
+	@Test func `every code the cell uses is in the catalogue`() throws {
+		let cell = try cell()
+		let unknownClasses = Set(cell.features.filter { $0.objectClass == nil }.map(\.objectCode))
+		#expect(unknownClasses.isEmpty, "object classes outside Appendix A: \(unknownClasses.sorted())")
+		let unknownAttributes = Set(
+			cell.features.flatMap { $0.attributes.keys }.filter { S57Attribute(code: $0) == nil })
+		#expect(unknownAttributes.isEmpty, "attributes outside Appendix A: \(unknownAttributes.sorted())")
+	}
+
+	@Test func `every pointer in the cell resolves`() throws {
+		let cell = try cell()
+		let danglingFromFeatures = cell.features.flatMap(\.spatialPointers)
+			.filter { cell.vectorRecord(named: $0.name) == nil }
+		#expect(danglingFromFeatures.isEmpty)
+		let danglingFromVectors = cell.vectorRecords.flatMap(\.pointers)
+			.filter { cell.vectorRecord(named: $0.name) == nil }
+		#expect(danglingFromVectors.isEmpty)
+	}
+
+	@Test func `the cell says which chart it is and how it was compiled`() throws {
+		let cell = try cell()
+		let identification = cell.identification
+		#expect(identification.name == "US5MA28M.000")
+		#expect(identification.edition == "14")
+		#expect(identification.updateNumber == "0")
+		#expect(identification.issueDate == "20220531")
+		#expect(identification.producingAgency == 550)
+		// The fifth band of usage: a harbour chart.
+		#expect(identification.navigationalPurpose == 5)
+		#expect(identification.structure == .chainNode)
+		#expect(identification.attributeLexicalLevel == .latin1)
+		#expect(identification.comment == "STED:3.1.3; Produced by NOAA")
+
+		let parameters = cell.parameters
+		#expect(parameters.compilationScale == 5000)
+		#expect(parameters.coordinateFactor == 10_000_000)
+		#expect(parameters.soundingFactor == 10)
+		#expect(parameters.depthUnit == .metres)
+		#expect(parameters.heightUnit == .metres)
+		#expect(parameters.coordinateUnit == .geographic)
+	}
+
+	@Test func `the depth areas carry the bands the chart is drawn to`() throws {
+		let cell = try cell()
+		let areas = cell.features(ofClass: "DEPARE")
+		#expect(areas.count == 10)
+		#expect(areas.allSatisfy { $0.primitive == .area })
+		// NOAA compiles its metric charts to the same bands throughout: the
+		// shoreline, then 6, 12, 18, 30, 60 and 90 feet converted.
+		let shallower = Set(areas.compactMap { $0["DRVAL1"]?.doubleValue })
+		#expect(shallower.sorted() == [-0.5, 0.0, 1.8, 3.6, 5.4, 9.1, 18.2])
+	}
+
+	@Test func `the soundings come through with their depths`() throws {
+		let cell = try cell()
+		let soundings = cell.features(ofClass: "SOUNDG")
+		#expect(soundings.count == 1)
+
+		let depths = soundings.flatMap(\.spatialPointers)
+			.compactMap { cell.vectorRecord(named: $0.name) }
+			.flatMap { $0.coordinates.compactMap(cell.parameters.depth(of:)) }
+		#expect(depths.count == 456)
+		#expect(depths.min() == 0.1)
+		#expect(depths.max() == 25.2)
+	}
+
+	@Test func `a rock that covers and uncovers says its depth is unknown`() throws {
+		let cell = try cell()
+		let rocks = cell.features(ofClass: "UWTROC")
+		#expect(rocks.count == 17)
+		for rock in rocks {
+			#expect(rock.primitive == .point)
+			// Written with no value, which says the sounding is not known —
+			// not that the attribute was left out. A chart that drew these as
+			// zero would invent seventeen drying rocks.
+			#expect(rock["VALSOU"] == .unknown)
+			// Covers and uncovers, by a depth that was not sounded.
+			#expect(rock["WATLEV"] == .enumeration(4))
+			#expect(rock["QUASOU"] == .codes([2]))
+		}
+	}
+
+	@Test func `a buoy carries its name, its light and its fog signal`() throws {
+		let cell = try cell()
+		let buoy = try #require(cell.features(ofClass: "BOYLAT").first)
+
+		#expect(buoy["OBJNAM"] == .text("Nobska Point Lighted Bell Buoy 26"))
+		// A pillar buoy, red, marking the starboard hand of the channel —
+		// which is what an even number means where IALA region B applies.
+		#expect(buoy["BOYSHP"] == .enumeration(4))
+		#expect(buoy["COLOUR"] == .codes([3]))
+		#expect(buoy["CATLAM"] == .enumeration(2))
+		#expect(buoy["SCAMIN"] == .count(17_999))
+
+		// The light and the fog signal are features of their own, related to
+		// the buoy as its slaves.
+		#expect(buoy.featurePointers.count == 2)
+		#expect(buoy.featurePointers.allSatisfy { $0.relationship == 2 })
+		#expect(buoy.featurePointers.allSatisfy { $0.identifier.agency == 550 })
+
+		let light = try #require(cell.features(ofClass: "LIGHTS").first)
+		#expect(light["LITCHR"] == .enumeration(2))
+		#expect(light["COLOUR"] == .codes([3]))
+		#expect(light["SIGPER"] == .number(4.0))
+		#expect(light["SIGGRP"] == .text("(1)"))
+		#expect(light["CATLIT"] == .unknown)
+	}
+
+	@Test func `the one position the cell calls approximate is the buoy's`() throws {
+		let cell = try cell()
+		let qualified = cell.vectorRecords.filter { !$0.attributes.isEmpty }
+		#expect(qualified.count == 1)
+
+		let node = try #require(qualified.first)
+		#expect(node.name.kind == .isolatedNode)
+		// QUAPOS 4 is "approximate", which is what the position of anything
+		// afloat is: a buoy lies wherever its mooring lets it.
+		#expect(node.attributes[402] == .enumeration(4))
+
+		let buoy = try #require(cell.features(ofClass: "BOYLAT").first)
+		#expect(buoy.spatialPointers.map(\.name) == [node.name])
+
+		let position = cell.parameters.position(of: try #require(node.coordinates.first))
+		// Nobska Point, at the eastern entrance to Woods Hole.
+		#expect(abs(position.latitude - 41.5053871) < 1e-7)
+		#expect(abs(position.longitude - -70.6452996) < 1e-7)
+	}
+
+	@Test func `the survey behind the chart is dated, and its confidence graded`() throws {
+		let cell = try cell()
+		let quality = cell.features(ofClass: "M_QUAL")
+		#expect(quality.count == 3)
+		#expect(quality.allSatisfy { $0.objectClass?.kind == .meta })
+		// Zone of confidence, worse where the survey is older.
+		#expect(quality.compactMap { $0["CATZOC"]?.intValue }.sorted() == [2, 3, 3])
+		#expect(quality.compactMap { $0["SURSTA"]?.stringValue }.sorted() == ["1940", "1950", "19940723"])
+		#expect(quality.allSatisfy { $0["SORIND"] == .text("US,US,reprt,L-170/17") })
+	}
+
+	@Test func `the coordinates read at this layer are the ones the file holds`() throws {
+		let cell = try cell()
+		// The carrier layer counts 2977 coordinates in this cell. Reading it
+		// again as records must find exactly the same ones, wherever they sit.
+		let total = cell.vectorRecords.reduce(0) { $0 + $1.coordinates.count }
+		#expect(total == 2977)
+		let onEdges = cell.vectorRecords.filter { $0.name.kind == .edge }
+			.reduce(0) { $0 + $1.coordinates.count }
+		#expect(onEdges == 2405)
+		#expect(cell.vectorRecords.filter(\.isSoundingArray).count == 1)
+	}
+}
