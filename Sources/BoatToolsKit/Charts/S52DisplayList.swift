@@ -41,6 +41,14 @@ public enum S52Color: String, Sendable, Hashable, CaseIterable {
 	case black = "CHBLK"
 	/// A danger in the midst of safe water.
 	case isolatedDanger = "ISDNG"
+	/// A light that shows red.
+	case lightRed = "LITRD"
+	/// A light that shows green.
+	case lightGreen = "LITGN"
+	/// A light that shows white, yellow or orange.
+	case lightYellow = "LITYW"
+	/// A strong accent, among others for a light of any other colour.
+	case magenta = "CHMGD"
 }
 
 /// A pattern laid over an area's colour.
@@ -88,6 +96,33 @@ public enum S52Symbol: Sendable, Hashable {
 	case floatingHazard
 	/// Ground tackle.
 	case groundTackle
+	/// A buoy or a light vessel.
+	case buoy(S52BuoyShape, S52Paint)
+	/// A beacon.
+	case beacon(S52BeaconShape, S52Paint)
+	/// The mark at the top of a buoy or a beacon, to be drawn above it.
+	case topmark(S52TopmarkShape, S52Paint, isAfloat: Bool)
+	/// A board or a shape set up to be seen by day.
+	case daymark(S52TopmarkShape, S52Paint)
+	/// The flare of a light, pointing down and to the right, or up and to the
+	/// right where it would hide another.
+	case light(S52Color, isRaised: Bool)
+	/// A floodlight or a spotlight.
+	case floodlight
+	/// A strip light.
+	case stripLight
+	/// A fog signal.
+	case fogSignal
+	/// A radar transponder beacon.
+	case radarBeacon
+	/// An offshore platform.
+	case platform
+	/// A pile or a post.
+	case pile
+	/// A dolphin to moor to.
+	case dolphin
+	/// A bollard.
+	case bollard
 	/// A mark, laid over another symbol, that its position is not sure.
 	case uncertainPosition
 }
@@ -159,6 +194,10 @@ public enum S52Instruction: Sendable, Hashable {
 	case symbol(S57Position, S52Symbol)
 	/// Write a depth at a position.
 	case sounding(S57Position, S52SoundingLabel)
+	/// Draw a sector of a light, or the circle around it.
+	case lightSector(S57Position, S52LightSector)
+	/// Write a text beside a position.
+	case text(S57Position, S52Label)
 
 	/// Areas are drawn under lines, and lines under what sits at a point.
 	fileprivate var rank: Int {
@@ -166,8 +205,10 @@ public enum S52Instruction: Sendable, Hashable {
 		case .fill: return 0
 		case .pattern: return 1
 		case .line: return 2
-		case .symbol: return 3
-		case .sounding: return 4
+		case .lightSector: return 3
+		case .symbol: return 4
+		case .sounding: return 5
+		case .text: return 6
 		}
 	}
 }
@@ -234,6 +275,9 @@ public struct S52Settings: Sendable, Hashable {
 	/// Whether dangers are singled out in unsafe water too, for a mariner who
 	/// has to go there.
 	public let showsDangersInShallowWater: Bool
+	/// Whether the limits of a light's sectors are drawn as far as the light
+	/// reaches, and not only close to it.
+	public let showsFullSectorLimits: Bool
 	/// How much of the chart is shown.
 	public let detail: S52DisplayCategory
 
@@ -249,6 +293,8 @@ public struct S52Settings: Sendable, Hashable {
 	///   - showsShallowPattern: Whether unsafe water is given a pattern.
 	///   - showsDangersInShallowWater: Whether dangers are singled out in unsafe
 	///     water too.
+	///   - showsFullSectorLimits: Whether the limits of a light's sectors are
+	///     drawn as far as it reaches.
 	///   - detail: How much of the chart is shown.
 	public init(
 		safetyContour: Double = 30,
@@ -258,6 +304,7 @@ public struct S52Settings: Sendable, Hashable {
 		usesFourShades: Bool = true,
 		showsShallowPattern: Bool = false,
 		showsDangersInShallowWater: Bool = false,
+		showsFullSectorLimits: Bool = false,
 		detail: S52DisplayCategory = .other
 	) {
 		self.safetyContour = safetyContour
@@ -267,6 +314,7 @@ public struct S52Settings: Sendable, Hashable {
 		self.usesFourShades = usesFourShades
 		self.showsShallowPattern = showsShallowPattern
 		self.showsDangersInShallowWater = showsDangersInShallowWater
+		self.showsFullSectorLimits = showsFullSectorLimits
 		self.detail = detail
 	}
 }

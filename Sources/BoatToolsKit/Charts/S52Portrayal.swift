@@ -8,8 +8,9 @@ public enum S52PortrayalFailure: Error, Equatable {
 /// Works out how a cell is drawn, after IHO S-52.
 ///
 /// It covers what makes a chart readable: depth areas and contours, dredged
-/// and unsurveyed areas, land, the coast, soundings, and the rocks, wrecks and
-/// obstructions. Buoys, lights and all the rest are not drawn yet, and
+/// and unsurveyed areas, land, the coast, soundings, rocks, wrecks and
+/// obstructions, and the buoys, beacons and lights. Bridges, cables, traffic
+/// lanes, regulated areas and all the rest are not drawn yet, and
 /// ``S52DisplayList/omitted`` says which are missing. **It is not fit to
 /// navigate on.**
 ///
@@ -32,6 +33,11 @@ public struct S52Portrayal: Sendable {
 	private let safetyEdgeNames: Set<S57RecordName>
 	/// What each danger lies in.
 	let surroundings: [S57RecordName: Surroundings]
+	/// The lights, by position.
+	let lights: [S57Position: LightGroup]
+	private let lightLines: [LightLine]
+	/// Where something floats.
+	let afloat: Set<S57Position>
 
 	private struct SafetyEdge {
 		let name: S57RecordName
@@ -60,6 +66,9 @@ public struct S52Portrayal: Sendable {
 			in: cell, shapes: index.shapes, contours: contours, settings: settings)
 		safetyEdgeNames = Set(safetyEdges.map(\.name))
 		surroundings = Self.surroundings(in: index, safetyContour: settings.safetyContour)
+		lights = Self.lights(in: index)
+		lightLines = Self.lightLines(of: lights, settings: settings)
+		afloat = Self.afloat(in: index)
 	}
 
 	/// What to draw in a window, in order.
@@ -95,6 +104,9 @@ public struct S52Portrayal: Sendable {
 			}
 		}
 		items += safetyEdges.lazy.filter { $0.bounds.intersects(window) }.map(\.item)
+		items += lightLines.lazy.filter {
+			$0.bounds.intersects(window) && (scale ?? 0) <= ($0.smallestScale ?? .max)
+		}.map(\.item)
 		return S52DisplayList(
 			unordered: items.filter { $0.category <= settings.detail }, omitted: omitted)
 	}
@@ -192,7 +204,7 @@ public struct S52Portrayal: Sendable {
 			}
 
 		default:
-			return portrayDanger(shape)
+			return portrayDanger(shape) ?? portrayAid(shape)
 		}
 	}
 
