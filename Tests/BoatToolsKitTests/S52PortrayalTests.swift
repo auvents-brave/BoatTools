@@ -29,12 +29,20 @@ struct S52PortrayalTests {
 		static func between(_ acronym: String, _ attributes: (String, String)...) -> Charted {
 			Charted(acronym: acronym, primitive: 2, edges: [(13, 1)], attributes: attributes)
 		}
+		/// Something in the middle of the western square.
+		static func atWest(_ acronym: String, _ attributes: [(String, String)] = []) -> Charted {
+			Charted(acronym: acronym, primitive: 1, edges: [(31, 255)], attributes: attributes)
+		}
+		/// Something on edge 13, where the squares meet.
+		static func astride(_ acronym: String, _ attributes: [(String, String)] = []) -> Charted {
+			Charted(acronym: acronym, primitive: 1, edges: [(32, 255)], attributes: attributes)
+		}
 	}
 
 	private let everywhere = S57Bounds(south: -90, west: -180, north: 90, east: 180)
 
 	/// Two squares side by side, sharing edge 13, with features numbered from
-	/// 50 over them.
+	/// 50 over them. `quality` is that of the edge and of the western point.
 	private func portrayal(
 		_ features: Charted..., settings: S52Settings = S52Settings(), quality: String? = nil
 	) throws -> S52Portrayal {
@@ -52,14 +60,20 @@ struct S52PortrayalTests {
 			)
 		}
 		var shared = vector(130, 13)
-		if let quality { shared.append(("ATTV", octets(UInt16(402)) + SyntheticCell.text(quality))) }
+		var western = vector(110, 31)
+		if let quality {
+			let written = octets(UInt16(402)) + SyntheticCell.text(quality)
+			shared.append(("ATTV", written))
+			western.append(("ATTV", written))
+		}
 		shared.append(ends(22, 21))
+		western.append(points((5, 2)))
 		var records: [[Field]] = [
 			[SyntheticUpdate.feature(instruction: 2)],
 			vector(120, 21, points((0, 5))), vector(120, 22, points((10, 5))),
 			vector(130, 11, ends(21, 22), points((0, 0), (10, 0))),
 			vector(130, 12, ends(21, 22), points((0, 10), (10, 10))),
-			shared,
+			shared, western, vector(110, 32, points((5, 5))),
 		]
 		for (number, feature) in features.enumerated() {
 			let object = try #require(S57ObjectClass(acronym: feature.acronym))
@@ -105,6 +119,14 @@ struct S52PortrayalTests {
 
 	private func strokes(_ list: S52DisplayList) -> [S52Stroke] {
 		list.items.compactMap { if case .line(_, let stroke) = $0.instruction { stroke } else { nil } }
+	}
+
+	private func symbols(_ list: S52DisplayList) -> [S52Symbol] {
+		list.items.compactMap { if case .symbol(_, let symbol) = $0.instruction { symbol } else { nil } }
+	}
+
+	private func labels(_ list: S52DisplayList) -> [S52SoundingLabel] {
+		list.items.compactMap { if case .sounding(_, let label) = $0.instruction { label } else { nil } }
 	}
 
 	private func chart(_ settings: S52Settings) throws -> S52Portrayal {
@@ -174,7 +196,7 @@ struct S52PortrayalTests {
 		#expect(portrayal.safetyContour == 9.1)
 		// Drawn once: a thin line under it would show through its gaps.
 		let list = portrayal.displayList(in: everywhere)
-		#expect(strokes(list) == [S52Stroke(color: .safetyContour, width: 0.64, isDashed: isDashed)])
+		#expect(strokes(list) == [S52Stroke(color: .safetyContour, width: 0.64, style: isDashed ? .dashed : .solid)])
 		#expect(list.items.last?.priority == 8)
 		#expect(list.items.last?.category == .displayBase)
 	}
@@ -198,7 +220,7 @@ struct S52PortrayalTests {
 			#expect(portrayal.safetyContour == (safetyContour == 1 ? 10 : nil))
 			#expect(
 				strokes(portrayal.displayList(in: everywhere)) == [
-					S52Stroke(color: .depthContour, width: 0.32, isDashed: false)
+					S52Stroke(color: .depthContour, width: 0.32, style: .solid)
 				])
 		}
 	}
@@ -207,9 +229,9 @@ struct S52PortrayalTests {
 
 	@Test(
 		arguments: [
-			([], S52Stroke(color: .coastline, width: 0.32, isDashed: false)),
-			([("CATCOA", "6")], S52Stroke(color: .coastline, width: 0.32, isDashed: true)),
-			([("CONRAD", "1")], S52Stroke(color: .faintMagenta, width: 0.96, isDashed: false)),
+			([], S52Stroke(color: .coastline, width: 0.32, style: .solid)),
+			([("CATCOA", "6")], S52Stroke(color: .coastline, width: 0.32, style: .dashed)),
+			([("CONRAD", "1")], S52Stroke(color: .faintMagenta, width: 0.96, style: .solid)),
 		] as [([(String, String)], S52Stroke)])
 	func `a coastline is drawn for what it is`(
 		attributes: [(String, String)], stroke: S52Stroke
@@ -233,7 +255,7 @@ struct S52PortrayalTests {
 		let list = try portrayal(works).displayList(in: everywhere)
 		#expect(
 			strokes(list) == [
-				S52Stroke(color: .coastline, width: width, isDashed: isDashed)
+				S52Stroke(color: .coastline, width: width, style: isDashed ? .dashed : .solid)
 			])
 	}
 
@@ -293,6 +315,159 @@ struct S52PortrayalTests {
 		#expect(labels.map(\.isDoubtful) == [isDoubtful, isDoubtful])
 	}
 
+	// MARK: - Dangers
+
+	@Test(arguments: [
+		// Charted depth, depth of the water around, and whether it stands out.
+		("4", "20", true), ("10", "20", true), ("10.1", "20", false), ("4", "9.9", false),
+		("4", "10", true),
+	])
+	func `a danger no deeper than the safety contour stands out in safe water`(
+		depth: String, around: String, isIsolated: Bool
+	) throws {
+		for acronym in ["WRECKS", "UWTROC", "OBSTRN"] {
+			let list = try portrayal(
+				.west("DEPARE", ("DRVAL1", around), ("DRVAL2", "50")),
+				.atWest(acronym, [("VALSOU", depth), ("WATLEV", "3"), ("SCAMIN", "50000")]),
+				settings: S52Settings(safetyContour: 10, detail: .displayBase)
+			).displayList(in: everywhere, scale: 1_000_000)
+			#expect(symbols(list) == (isIsolated ? [.isolatedDanger] : []))
+			#expect(labels(list).isEmpty)
+		}
+	}
+
+	@Test func `a danger in unsafe water stands out only if asked for`() throws {
+		for isAsked in [false, true] {
+			let list = try portrayal(
+				.west("DEPARE", ("DRVAL1", "5"), ("DRVAL2", "9")),
+				.atWest("UWTROC", [("VALSOU", "2"), ("WATLEV", "3")]),
+				settings: S52Settings(safetyContour: 10, showsDangersInShallowWater: isAsked)
+			).displayList(in: everywhere)
+			#expect(symbols(list) == [isAsked ? .isolatedDanger : .dangerRing(isDangerous: true)])
+			#expect(list.items.last?.category == (isAsked ? .standard : .other))
+		}
+	}
+
+	@Test func `a danger on the edge of safe water, or with no depth around, stands out`() throws {
+		let rock = [("VALSOU", "2"), ("WATLEV", "3")]
+		let settings = S52Settings(safetyContour: 10)
+		let shallow = [("DRVAL1", "0"), ("DRVAL2", "10")]
+		let deep = [("DRVAL1", "10"), ("DRVAL2", "20")]
+		for (west, east) in [(shallow, deep), (deep, shallow)] {
+			let astride = try portrayal(
+				.west("DEPARE", west[0], west[1]), .east("DEPARE", east[0], east[1]),
+				.astride("UWTROC", rock), settings: settings)
+			#expect(symbols(astride.displayList(in: everywhere)) == [.isolatedDanger])
+		}
+		let alone = try portrayal(.atWest("UWTROC", rock), settings: settings)
+		#expect(symbols(alone.displayList(in: everywhere)) == [.isolatedDanger])
+		let ashore = try portrayal(.west("LNDARE"), .atWest("UWTROC", rock), settings: settings)
+		#expect(symbols(ashore.displayList(in: everywhere)) == [.dangerRing(isDangerous: true)])
+	}
+
+	@Test(
+		arguments: [
+			// Nothing known: at its worst.
+			("WRECKS", [], true), ("OBSTRN", [], true), ("UWTROC", [("WATLEV", "4")], true),
+			("OBSTRN", [("WATLEV", "3")], true), ("OBSTRN", [("CATOBS", "1"), ("WATLEV", "3")], true),
+			("WRECKS", [("CATWRK", "2"), ("WATLEV", "3")], true),
+			// No shoaler than the water around it, which is safe.
+			("WRECKS", [("WATLEV", "3"), ("EXPSOU", "1")], false),
+			("WRECKS", [("WATLEV", "3"), ("EXPSOU", "2")], true),
+			// Not dangerous is 20 m at the least.
+			("WRECKS", [("CATWRK", "1"), ("WATLEV", "3")], false),
+			// What always shows needs no warning mark.
+			("OBSTRN", [("WATLEV", "2")], false), ("WRECKS", [("WATLEV", "1")], false),
+			// Foul ground may be passed over.
+			("WRECKS", [("CATWRK", "3")], false), ("OBSTRN", [("CATOBS", "7")], false),
+		] as [(String, [(String, String)], Bool)])
+	func `a danger never sounded is taken at its worst`(
+		acronym: String, attributes: [(String, String)], isIsolated: Bool
+	) throws {
+		let list = try portrayal(
+			.west("DEPARE", ("DRVAL1", "20"), ("DRVAL2", "50")), .atWest(acronym, attributes),
+			settings: S52Settings(safetyContour: 10)
+		).displayList(in: everywhere)
+		#expect(symbols(list).count == 1)
+		#expect(symbols(list).contains(.isolatedDanger) == isIsolated)
+	}
+
+	@Test func `a harmless wreck is a danger to a ship that draws more than its clearance`() throws {
+		// Taken at 20.1 m, or at 66 m above a deep seabed.
+		for (around, symbol) in [("90", S52Symbol.isolatedDanger), ("100", .nonDangerousWreck)] {
+			let list = try portrayal(
+				.west("DEPARE", ("DRVAL1", around), ("DRVAL2", "150")),
+				.atWest("WRECKS", [("CATWRK", "1"), ("WATLEV", "3")]),
+				settings: S52Settings(safetyContour: 30)
+			).displayList(in: everywhere)
+			#expect(symbols(list) == [symbol])
+		}
+	}
+
+	@Test(
+		arguments: [
+			("WRECKS", [("CATWRK", "1"), ("WATLEV", "3")], .nonDangerousWreck),
+			("WRECKS", [("CATWRK", "2"), ("WATLEV", "3")], .dangerousWreck),
+			("WRECKS", [], .dangerousWreck),
+			("WRECKS", [("CATWRK", "4"), ("WATLEV", "4")], .visibleWreck),
+			("WRECKS", [("CATWRK", "3")], .foulGround),
+			("UWTROC", [("WATLEV", "3")], .rock(isAlwaysSubmerged: true)),
+			("UWTROC", [("WATLEV", "4")], .rock(isAlwaysSubmerged: false)),
+			("UWTROC", [("WATLEV", "4"), ("VALSOU", "-1")], .rock(isAlwaysSubmerged: false)),
+			("UWTROC", [("WATLEV", "3"), ("VALSOU", "8.5")], .dangerRing(isDangerous: false)),
+			("OBSTRN", [("WATLEV", "3")], .submergedObstruction),
+			("OBSTRN", [("WATLEV", "4")], .uncoveringObstruction),
+			("OBSTRN", [("WATLEV", "2")], .visibleObstruction),
+			("OBSTRN", [("WATLEV", "7")], .floatingHazard), ("OBSTRN", [("CATOBS", "9")], .groundTackle),
+			("OBSTRN", [("CATOBS", "7")], .foulGround),
+		] as [(String, [(String, String)], S52Symbol)])
+	func `a danger in unsafe water is drawn for what it is`(
+		acronym: String, attributes: [(String, String)], symbol: S52Symbol
+	) throws {
+		let list = try portrayal(
+			.west("DEPARE", ("DRVAL1", "0"), ("DRVAL2", "9")), .atWest(acronym, attributes),
+			settings: S52Settings(safetyContour: 10, safetyDepth: 8)
+		).displayList(in: everywhere)
+		#expect(symbols(list) == [symbol])
+	}
+
+	@Test func `the depth over a danger is written in its ring, and doubt marked`() throws {
+		let list = try portrayal(
+			.west("DEPARE", ("DRVAL1", "0"), ("DRVAL2", "9")),
+			.atWest("WRECKS", [("VALSOU", "3.2"), ("WATLEV", "3")]),
+			settings: S52Settings(safetyContour: 10, safetyDepth: 5), quality: "4"
+		).displayList(in: everywhere)
+		#expect(
+			symbols(list).sorted { "\($0)" < "\($1)" } == [
+				.dangerRing(isDangerous: true), .uncertainPosition,
+			])
+		#expect(labels(list) == [S52SoundingLabel(depth: 3.2, isDangerous: true, isDoubtful: true)])
+	}
+
+	@Test func `a foul area is filled, outlined and marked inside itself`() throws {
+		let foul = Charted.west("OBSTRN", ("CATOBS", "6"), ("WATLEV", "3"))
+		let list = try portrayal(foul, settings: S52Settings(safetyContour: 10))
+			.displayList(in: everywhere)
+		#expect(fills(list) == [.veryShallowWater])
+		#expect(patterns(list) == [.foul])
+		#expect(Set(strokes(list)) == [S52Stroke(color: .black, width: 0.64, style: .dotted)])
+		let marks = list.items.compactMap {
+			if case .symbol(let position, .isolatedDanger) = $0.instruction { position } else { nil }
+		}
+		#expect(marks == [S57Position(latitude: 5, longitude: 2.5)])
+	}
+
+	@Test func `a danger along a line is marked halfway`() throws {
+		let list = try portrayal(
+			.between("OBSTRN", ("WATLEV", "3")), settings: S52Settings(safetyContour: 10)
+		).displayList(in: everywhere)
+		let marks = list.items.compactMap {
+			if case .symbol(let position, .isolatedDanger) = $0.instruction { position } else { nil }
+		}
+		#expect(marks == [S57Position(latitude: 5, longitude: 5)])
+		#expect(strokes(list) == [S52Stroke(color: .black, width: 0.64, style: .dotted)])
+	}
+
 	// MARK: - What is shown
 
 	@Test func `the display base leaves out ordinary contours`() throws {
@@ -311,7 +486,7 @@ struct S52PortrayalTests {
 	}
 
 	@Test func `what cannot be drawn yet is owned up to`() throws {
-		let list = try portrayal(.west("WRECKS"), .east("M_COVR")).displayList(in: everywhere)
+		let list = try portrayal(.west("CBLARE"), .east("M_COVR")).displayList(in: everywhere)
 		#expect(list.items.isEmpty)
 		#expect(list.omitted == [S57RecordName(kind: .feature, identifier: 50)])
 	}
@@ -340,11 +515,16 @@ struct S52PortrayalTests {
 		#expect(soundings.count == 456)
 		#expect(strokes(list).contains { $0.color == .safetyContour })
 		#expect(list.items.map(\.priority) == list.items.map(\.priority).sorted())
-		// Rocks awash are not drawn yet, and none may go unmentioned.
+		// Buildings are not drawn yet, and none may go unmentioned.
 		let cell = try S57Cell(
 			contentsOf: #require(Bundle.module.url(forResource: "US5MA28M", withExtension: "000")))
-		let rocks = Set(cell.features.filter { $0.objectClass?.acronym == "UWTROC" }.map(\.name))
-		#expect(rocks.count == 17)
-		#expect(rocks.isSubset(of: list.omitted))
+		func features(_ acronym: String) -> Set<S57RecordName> {
+			Set(cell.features.filter { $0.objectClass?.acronym == acronym }.map(\.name))
+		}
+		#expect(!features("BUISGL").isEmpty)
+		#expect(features("BUISGL").isSubset(of: list.omitted))
+		// Every rock is drawn.
+		#expect(features("UWTROC").count == 17)
+		#expect(features("UWTROC").isSubset(of: list.items.map(\.feature)))
 	}
 }

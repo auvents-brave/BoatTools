@@ -74,6 +74,25 @@ struct S57SpatialIndexTests {
 		}
 	}
 
+	@Test func `a mark for an area is set inside it, whatever its shape`() throws {
+		let square = S57Area(
+			exterior: path([(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)]), interiors: [])
+		#expect(square.representativePosition == position(5, 5))
+		// A horseshoe, and a square with its middle cut out.
+		let horseshoe = S57Area(
+			exterior: path([(0, 0), (10, 0), (10, 9), (8, 9), (8, 1), (2, 1), (2, 9), (0, 9), (0, 0)]),
+			interiors: [])
+		let ring = S57Area(
+			exterior: path([(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)]),
+			interiors: [path([(2, 2), (2, 8), (8, 8), (8, 2), (2, 2)])])
+		#expect(horseshoe.contains(horseshoe.representativePosition))
+		#expect(ring.contains(ring.representativePosition))
+		for shape in try chart().shapes {
+			guard case .area(let area) = shape.geometry else { continue }
+			#expect(area.contains(area.representativePosition))
+		}
+	}
+
 	// MARK: - A real chart
 
 	@Test func `every feature with a shape is indexed`() throws {

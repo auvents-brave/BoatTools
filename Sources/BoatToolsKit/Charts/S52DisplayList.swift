@@ -37,6 +37,10 @@ public enum S52Color: String, Sendable, Hashable, CaseIterable {
 	case faintGrey = "CHGRF"
 	/// A faint accent, marking a coast that shows well on radar.
 	case faintMagenta = "CHMGF"
+	/// Plain black by day, light by night.
+	case black = "CHBLK"
+	/// A danger in the midst of safe water.
+	case isolatedDanger = "ISDNG"
 }
 
 /// A pattern laid over an area's colour.
@@ -50,12 +54,42 @@ public enum S52Pattern: Sendable, Hashable {
 	case incompletelySurveyed
 	/// An area not surveyed, or for which there is no data.
 	case unsurveyed
+	/// A foul area, not to be entered.
+	case foul
 }
 
 /// A mark set at a position.
 public enum S52Symbol: Sendable, Hashable {
 	/// Land too small for the chart to give it an outline.
 	case islet
+	/// Something no deeper than the safety contour, in the midst of water that
+	/// is. It is to stand out from everything else.
+	case isolatedDanger
+	/// The ring drawn around the depth over a danger, more conspicuous if the
+	/// depth is no more than the safety depth.
+	case dangerRing(isDangerous: Bool)
+	/// A rock, always under water or showing at some states of the tide.
+	case rock(isAlwaysSubmerged: Bool)
+	/// A wreck not known to be a danger to surface vessels.
+	case nonDangerousWreck
+	/// A wreck that is a danger, or not known to be none.
+	case dangerousWreck
+	/// A wreck of which something shows.
+	case visibleWreck
+	/// An obstruction under water.
+	case submergedObstruction
+	/// An obstruction that shows at some states of the tide.
+	case uncoveringObstruction
+	/// An obstruction that always shows.
+	case visibleObstruction
+	/// Ground foul for anchoring, that may be passed over.
+	case foulGround
+	/// Something afloat to keep clear of, such as a boom.
+	case floatingHazard
+	/// Ground tackle.
+	case groundTackle
+	/// A mark, laid over another symbol, that its position is not sure.
+	case uncertainPosition
 }
 
 /// How a line is drawn.
@@ -65,9 +99,18 @@ public struct S52Stroke: Sendable, Hashable {
 	public let color: S52Color
 	/// The line's width on the display, in millimetres.
 	public let width: Double
-	/// Whether the line is broken, most often because its position is not
-	/// sure.
-	public let isDashed: Bool
+	/// How the line is broken up.
+	public let style: S52LineStyle
+}
+
+/// How a line is broken up.
+public enum S52LineStyle: Sendable, Hashable {
+	/// Unbroken.
+	case solid
+	/// In dashes, most often because the line's position is not sure.
+	case dashed
+	/// In dots, around a danger.
+	case dotted
 }
 
 /// A depth as it is to be written on the chart.
@@ -162,7 +205,7 @@ public struct S52DisplayList: Sendable {
 	/// What to draw, first to last.
 	public let items: [S52DisplayItem]
 	/// The features in the window that should be drawn and cannot be yet,
-	/// wrecks and rocks among them, or whose shape is broken.
+	/// bridges and cables among them, or whose shape is broken.
 	///
 	/// A chart shown while this is not empty is missing something, and must
 	/// say so.
@@ -188,6 +231,9 @@ public struct S52Settings: Sendable, Hashable {
 	public let usesFourShades: Bool
 	/// Whether unsafe water is given a pattern as well as a shade.
 	public let showsShallowPattern: Bool
+	/// Whether dangers are singled out in unsafe water too, for a mariner who
+	/// has to go there.
+	public let showsDangersInShallowWater: Bool
 	/// How much of the chart is shown.
 	public let detail: S52DisplayCategory
 
@@ -201,6 +247,8 @@ public struct S52Settings: Sendable, Hashable {
 	///   - deepContour: The depth beyond which water is deep.
 	///   - usesFourShades: Whether water is shown in four shades, not two.
 	///   - showsShallowPattern: Whether unsafe water is given a pattern.
+	///   - showsDangersInShallowWater: Whether dangers are singled out in unsafe
+	///     water too.
 	///   - detail: How much of the chart is shown.
 	public init(
 		safetyContour: Double = 30,
@@ -209,6 +257,7 @@ public struct S52Settings: Sendable, Hashable {
 		deepContour: Double = 30,
 		usesFourShades: Bool = true,
 		showsShallowPattern: Bool = false,
+		showsDangersInShallowWater: Bool = false,
 		detail: S52DisplayCategory = .other
 	) {
 		self.safetyContour = safetyContour
@@ -217,6 +266,7 @@ public struct S52Settings: Sendable, Hashable {
 		self.deepContour = max(deepContour, safetyContour)
 		self.usesFourShades = usesFourShades
 		self.showsShallowPattern = showsShallowPattern
+		self.showsDangersInShallowWater = showsDangersInShallowWater
 		self.detail = detail
 	}
 }

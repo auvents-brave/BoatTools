@@ -8,8 +8,8 @@ public enum S52PortrayalFailure: Error, Equatable {
 /// Works out how a cell is drawn, after IHO S-52.
 ///
 /// It covers what makes a chart readable: depth areas and contours, dredged
-/// and unsurveyed areas, land, the coast and soundings. Buoys, lights, rocks,
-/// wrecks and all the rest are not drawn yet, and
+/// and unsurveyed areas, land, the coast, soundings, and the rocks, wrecks and
+/// obstructions. Buoys, lights and all the rest are not drawn yet, and
 /// ``S52DisplayList/omitted`` says which are missing. **It is not fit to
 /// navigate on.**
 ///
@@ -25,11 +25,13 @@ public struct S52Portrayal: Sendable {
 	/// S-52 has the mariner told when it is not the one they chose.
 	public let safetyContour: Double?
 
-	private let index: S57SpatialIndex
-	private var cell: S57Cell { index.cell }
+	let index: S57SpatialIndex
+	var cell: S57Cell { index.cell }
 	/// The edges between safe water and unsafe.
 	private let safetyEdges: [SafetyEdge]
 	private let safetyEdgeNames: Set<S57RecordName>
+	/// What each danger lies in.
+	let surroundings: [S57RecordName: Surroundings]
 
 	private struct SafetyEdge {
 		let name: S57RecordName
@@ -57,6 +59,7 @@ public struct S52Portrayal: Sendable {
 		safetyEdges = Self.safetyEdges(
 			in: cell, shapes: index.shapes, contours: contours, settings: settings)
 		safetyEdgeNames = Set(safetyEdges.map(\.name))
+		surroundings = Self.surroundings(in: index, safetyContour: settings.safetyContour)
 	}
 
 	/// What to draw in a window, in order.
@@ -75,7 +78,12 @@ public struct S52Portrayal: Sendable {
 		// every window.
 		var omitted = Array(index.failures.keys)
 		for shape in index.shapes(in: window) {
-			if let scale, let smallest = shape.feature["SCAMIN"]?.intValue, scale > smallest { continue }
+			if let scale, let smallest = shape.feature["SCAMIN"]?.intValue, scale > smallest {
+				// Whatever its producer says of it, a danger in safe water shows at
+				// every scale.
+				items += (portrayDanger(shape) ?? []).filter(\.isIsolatedDanger)
+				continue
+			}
 			switch shape.feature.objectClass?.kind {
 			case .meta?, .collection?: continue
 			default: break
@@ -113,7 +121,7 @@ public struct S52Portrayal: Sendable {
 		switch (feature.objectClass?.acronym, shape.geometry) {
 		case ("DEPARE", .area(let area)), ("DRGARE", .area(let area)):
 			guard feature["DRVAL1"]?.doubleValue != nil || feature["DRVAL2"]?.doubleValue != nil else {
-				let outline = S52Stroke(color: .conspicuousGrey, width: 0.64, isDashed: false)
+				let outline = S52Stroke(color: .conspicuousGrey, width: 0.64, style: .solid)
 				return [
 					item(.fill(area, .noData), priority: 1),
 					item(.pattern(area, .incompletelySurveyed), priority: 1),
@@ -125,14 +133,14 @@ public struct S52Portrayal: Sendable {
 				items.append(item(.pattern(area, .shallowWater), priority: 3))
 			}
 			if feature.objectClass?.acronym == "DRGARE" {
-				let outline = S52Stroke(color: .faintGrey, width: 0.32, isDashed: true)
+				let outline = S52Stroke(color: .faintGrey, width: 0.32, style: .dashed)
 				items.append(item(.pattern(area, .dredged), priority: 1))
 				items += lines(area.paths, priority: 1) { _ in outline }
 			}
 			return items
 
 		case ("UNSARE", .area(let area)):
-			let outline = S52Stroke(color: .conspicuousGrey, width: 0.64, isDashed: false)
+			let outline = S52Stroke(color: .conspicuousGrey, width: 0.64, style: .solid)
 			return [
 				item(.fill(area, .noData), priority: 1), item(.pattern(area, .unsurveyed), priority: 1),
 			] + lines(area.paths, priority: 1) { _ in outline }
@@ -145,13 +153,13 @@ public struct S52Portrayal: Sendable {
 			return [item(.symbol(position, .islet), priority: 4)]
 
 		case ("PONTON", .area(let area)), ("HULKES", .area(let area)), ("FLODOC", .area(let area)):
-			let outline = S52Stroke(color: .coastline, width: 0.64, isDashed: false)
+			let outline = S52Stroke(color: .coastline, width: 0.64, style: .solid)
 			return [item(.fill(area, .builtUp), priority: 2)]
 				+ lines(area.paths, priority: 2) { _ in outline }
 		case ("PONTON", .line(let paths)), ("FLODOC", .line(let paths)):
 			let width = feature.objectClass?.acronym == "FLODOC" ? 0.96 : 0.64
 			return lines(paths, priority: 5) { _ in
-				S52Stroke(color: .coastline, width: width, isDashed: false)
+				S52Stroke(color: .coastline, width: width, style: .solid)
 			}
 
 		case ("COALNE", .line(let paths)):
@@ -170,7 +178,7 @@ public struct S52Portrayal: Sendable {
 				// through its gaps where it is broken.
 				guard !safetyEdgeNames.contains(segment.edge) else { return nil }
 				return S52Stroke(
-					color: .depthContour, width: 0.32, isDashed: Self.isUnsure(segment.edge, in: cell))
+					color: .depthContour, width: 0.32, style: Self.isUnsure(segment.edge, in: cell) ? .dashed : .solid)
 			}
 
 		case ("SOUNDG", .soundings(let soundings)):
@@ -184,7 +192,7 @@ public struct S52Portrayal: Sendable {
 			}
 
 		default:
-			return nil
+			return portrayDanger(shape)
 		}
 	}
 
@@ -211,7 +219,7 @@ public struct S52Portrayal: Sendable {
 	}
 
 	/// The least depth in an area. One that is not given is taken to dry.
-	private static func leastDepth(of feature: S57Feature) -> Double {
+	static func leastDepth(of feature: S57Feature) -> Double {
 		feature["DRVAL1"]?.doubleValue ?? -1
 	}
 
@@ -263,7 +271,8 @@ public struct S52Portrayal: Sendable {
 				let feature = sides.safe ?? sides.unsafe,
 				let bounds = S57Bounds(sides.segment.positions)
 			else { return nil }
-			let stroke = S52Stroke(color: .safetyContour, width: 0.64, isDashed: isUnsure(name, in: cell))
+			let stroke = S52Stroke(
+				color: .safetyContour, width: 0.64, style: isUnsure(name, in: cell) ? .dashed : .solid)
 			return SafetyEdge(
 				name: name, bounds: bounds,
 				item: S52DisplayItem(
@@ -273,7 +282,7 @@ public struct S52Portrayal: Sendable {
 	}
 
 	/// Whether a sounding feature's depths, or where they lie, are in doubt.
-	private func isDoubtful(_ feature: S57Feature) -> Bool {
+	func isDoubtful(_ feature: S57Feature) -> Bool {
 		// Doubtful, unreliable, no bottom found, reported, or not confirmed.
 		let quality = feature["QUASOU"]?.codeList ?? []
 		return !Set(quality).isDisjoint(with: [3, 4, 5, 8, 9])
@@ -287,29 +296,29 @@ public struct S52Portrayal: Sendable {
 		_ segment: S57Segment, isSoft: Bool = false, isConspicuous: Bool = false
 	) -> S52Stroke {
 		if isSoft || Self.isUnsure(segment.edge, in: cell) {
-			return S52Stroke(color: .coastline, width: 0.32, isDashed: true)
+			return S52Stroke(color: .coastline, width: 0.32, style: .dashed)
 		}
 		return isConspicuous
-			? S52Stroke(color: .faintMagenta, width: 0.96, isDashed: false)
-			: S52Stroke(color: .coastline, width: 0.32, isDashed: false)
+			? S52Stroke(color: .faintMagenta, width: 0.96, style: .solid)
+			: S52Stroke(color: .coastline, width: 0.32, style: .solid)
 	}
 
 	private func shoreline(_ segment: S57Segment, of feature: S57Feature) -> S52Stroke {
-		func stroke(_ width: Double, isDashed: Bool = false) -> S52Stroke {
-			S52Stroke(color: .coastline, width: width, isDashed: isDashed)
+		func stroke(_ width: Double, style: S52LineStyle = .solid) -> S52Stroke {
+			S52Stroke(color: .coastline, width: width, style: style)
 		}
-		if Self.isUnsure(segment.edge, in: cell) { return stroke(0.32, isDashed: true) }
+		if Self.isUnsure(segment.edge, in: cell) { return stroke(0.32, style: .dashed) }
 		// Being built, or in ruins.
-		if [1, 2].contains(feature["CONDTN"]?.intValue) { return stroke(0.32, isDashed: true) }
+		if [1, 2].contains(feature["CONDTN"]?.intValue) { return stroke(0.32, style: .dashed) }
 		// Somewhere to lie alongside.
 		if [6, 15, 16].contains(feature["CATSLC"]?.intValue) { return stroke(1.28) }
 		// Under water, always or at times.
-		if [3, 4].contains(feature["WATLEV"]?.intValue) { return stroke(0.64, isDashed: true) }
+		if [3, 4].contains(feature["WATLEV"]?.intValue) { return stroke(0.64, style: .dashed) }
 		return stroke(0.64)
 	}
 
 	/// Whether a spatial record's position is less than sure.
-	private static func isUnsure(_ name: S57RecordName, in cell: S57Cell) -> Bool {
+	static func isUnsure(_ name: S57RecordName, in cell: S57Cell) -> Bool {
 		guard let quality = quality, let value = cell.vectorRecord(named: name)?.attributes[quality]
 		else { return false }
 		// Surveyed, precisely known, or calculated. Unknown is not sure.
@@ -319,7 +328,7 @@ public struct S52Portrayal: Sendable {
 	private static let quality = S57Attribute(acronym: "QUAPOS")?.code
 
 	/// Joins the edges of a path that are drawn alike and follow one another.
-	private static func runs(
+	static func runs(
 		along path: S57Path, stroke: (S57Segment) -> S52Stroke?
 	) -> [(positions: [S57Position], stroke: S52Stroke)] {
 		var runs: [(positions: [S57Position], stroke: S52Stroke)] = []
@@ -342,5 +351,5 @@ public struct S52Portrayal: Sendable {
 
 extension S57Area {
 	/// Every boundary of the area.
-	fileprivate var paths: [S57Path] { [exterior] + interiors }
+	var paths: [S57Path] { [exterior] + interiors }
 }

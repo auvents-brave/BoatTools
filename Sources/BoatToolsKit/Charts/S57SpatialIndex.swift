@@ -83,22 +83,63 @@ extension S57Area {
 	/// Of two areas that share an edge, a position on it is in one only, so
 	/// that areas which tile the chart give one answer everywhere.
 	public func contains(_ position: S57Position) -> Bool {
-		var inside = false
+		crossings(at: position.latitude).count { position.longitude < $0 } % 2 == 1
+	}
+
+	/// A position in the area to set a symbol or a name at: its centre of
+	/// gravity, or if that falls outside, the middle of where it is widest.
+	public var representativePosition: S57Position {
+		let outline = exterior.positions
+		guard let origin = outline.first else { return S57Position(latitude: 0, longitude: 0) }
+		var (weight, latitude, longitude) = (0.0, 0.0, 0.0)
+		for (first, second) in zip(outline, outline.dropFirst()) {
+			// Taken from a corner, as the area is tiny beside its coordinates.
+			let (x1, y1) = (first.longitude - origin.longitude, first.latitude - origin.latitude)
+			let (x2, y2) = (second.longitude - origin.longitude, second.latitude - origin.latitude)
+			let cross = x1 * y2 - x2 * y1
+			weight += cross
+			longitude += (x1 + x2) * cross
+			latitude += (y1 + y2) * cross
+		}
+		if weight != 0 {
+			let center = S57Position(
+				latitude: origin.latitude + latitude / (3 * weight),
+				longitude: origin.longitude + longitude / (3 * weight))
+			if contains(center) { return center }
+		}
+		guard let bounds = S57Bounds(outline) else { return origin }
+		var widest = (width: 0.0, position: origin)
+		for step in 1..<16 {
+			let latitude = bounds.south + (bounds.north - bounds.south) * Double(step) / 16
+			let crossings = crossings(at: latitude).sorted()
+			for index in stride(from: 0, to: crossings.count - 1, by: 2) {
+				let width = crossings[index + 1] - crossings[index]
+				if width > widest.width {
+					let middle = crossings[index] + width / 2
+					widest = (width, S57Position(latitude: latitude, longitude: middle))
+				}
+			}
+		}
+		return widest.position
+	}
+
+	/// The longitudes at which the area's boundaries cross a parallel.
+	private func crossings(at latitude: Double) -> [Double] {
+		var crossings: [Double] = []
 		for path in [exterior] + interiors {
 			for segment in path.segments {
 				for (first, second) in zip(segment.positions, segment.positions.dropFirst())
-				where (first.latitude > position.latitude) != (second.latitude > position.latitude) {
+				where (first.latitude > latitude) != (second.latitude > latitude) {
 					// Taken from the south up whichever way the edge runs, or
 					// rounding would tell the two sides of it apart.
 					let (low, high) =
 						first.latitude < second.latitude ? (first, second) : (second, first)
-					let fraction = (position.latitude - low.latitude) / (high.latitude - low.latitude)
-					let crossing = low.longitude + fraction * (high.longitude - low.longitude)
-					if position.longitude < crossing { inside.toggle() }
+					let fraction = (latitude - low.latitude) / (high.latitude - low.latitude)
+					crossings.append(low.longitude + fraction * (high.longitude - low.longitude))
 				}
 			}
 		}
-		return inside
+		return crossings
 	}
 }
 
