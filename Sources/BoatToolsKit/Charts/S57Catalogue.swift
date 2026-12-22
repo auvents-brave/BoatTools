@@ -337,89 +337,154 @@ public enum S57Catalogue {
 
 	/// Every attribute the catalogue knows, in code order.
 	public static let attributes: [S57Attribute] = [
-		S57Attribute(code: 1, acronym: "AGENCY", name: "Agency responsible for production", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 1, acronym: "AGENCY", name: "Agency responsible for production", valueKind: .codedString,
+			domain: .feature),
 		S57Attribute(code: 2, acronym: "BCNSHP", name: "Beacon shape", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 3, acronym: "BUISHP", name: "Building shape", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 4, acronym: "BOYSHP", name: "Buoy shape", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 5, acronym: "BURDEP", name: "Buried depth", valueKind: .float, domain: .feature),
 		S57Attribute(code: 6, acronym: "CALSGN", name: "Call sign", valueKind: .freeText, domain: .feature),
-		S57Attribute(code: 7, acronym: "CATAIR", name: "Category of airport/airfield", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 7, acronym: "CATAIR", name: "Category of airport/airfield", valueKind: .list, domain: .feature),
 		S57Attribute(code: 8, acronym: "CATACH", name: "Category of anchorage", valueKind: .list, domain: .feature),
 		S57Attribute(code: 9, acronym: "CATBRG", name: "Category of bridge", valueKind: .list, domain: .feature),
-		S57Attribute(code: 10, acronym: "CATBUA", name: "Category of built-up area", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 10, acronym: "CATBUA", name: "Category of built-up area", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 11, acronym: "CATCBL", name: "Category of cable", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 12, acronym: "CATCAN", name: "Category of canal", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 13, acronym: "CATCAM", name: "Category of cardinal mark", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 14, acronym: "CATCHP", name: "Category of checkpoint", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 15, acronym: "CATCOA", name: "Category of coastline", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 16, acronym: "CATCTR", name: "Category of control point", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 17, acronym: "CATCON", name: "Category of conveyor", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 18, acronym: "CATCOV", name: "Category of coverage", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 13, acronym: "CATCAM", name: "Category of cardinal mark", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 14, acronym: "CATCHP", name: "Category of checkpoint", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 15, acronym: "CATCOA", name: "Category of coastline", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 16, acronym: "CATCTR", name: "Category of control point", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 17, acronym: "CATCON", name: "Category of conveyor", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 18, acronym: "CATCOV", name: "Category of coverage", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 19, acronym: "CATCRN", name: "Category of crane", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 20, acronym: "CATDAM", name: "Category of dam", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 21, acronym: "CATDIS", name: "Category of distance mark", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 21, acronym: "CATDIS", name: "Category of distance mark", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 22, acronym: "CATDOC", name: "Category of dock", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 23, acronym: "CATDPG", name: "Category of dumping ground", valueKind: .list, domain: .feature),
-		S57Attribute(code: 24, acronym: "CATFNC", name: "Category of fence/wall", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 23, acronym: "CATDPG", name: "Category of dumping ground", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 24, acronym: "CATFNC", name: "Category of fence/wall", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 25, acronym: "CATFRY", name: "Category of ferry", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 26, acronym: "CATFIF", name: "Category of fishing  facility", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 27, acronym: "CATFOG", name: "Category of fog signal", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 28, acronym: "CATFOR", name: "Category of fortified structure", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 26, acronym: "CATFIF", name: "Category of fishing  facility", valueKind: .enumerated, domain: .feature
+		),
+		S57Attribute(
+			code: 27, acronym: "CATFOG", name: "Category of fog signal", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 28, acronym: "CATFOR", name: "Category of fortified structure", valueKind: .enumerated,
+			domain: .feature),
 		S57Attribute(code: 29, acronym: "CATGAT", name: "Category of gate", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 30, acronym: "CATHAF", name: "Category of harbour facility", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 30, acronym: "CATHAF", name: "Category of harbour facility", valueKind: .list, domain: .feature),
 		S57Attribute(code: 31, acronym: "CATHLK", name: "Category of hulk", valueKind: .list, domain: .feature),
 		S57Attribute(code: 32, acronym: "CATICE", name: "Category of ice", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 33, acronym: "CATINB", name: "Category of installation buoy", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 33, acronym: "CATINB", name: "Category of installation buoy", valueKind: .enumerated, domain: .feature
+		),
 		S57Attribute(code: 34, acronym: "CATLND", name: "Category of land region", valueKind: .list, domain: .feature),
 		S57Attribute(code: 35, acronym: "CATLMK", name: "Category of landmark", valueKind: .list, domain: .feature),
-		S57Attribute(code: 36, acronym: "CATLAM", name: "Category of lateral mark", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 36, acronym: "CATLAM", name: "Category of lateral mark", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 37, acronym: "CATLIT", name: "Category of light", valueKind: .list, domain: .feature),
-		S57Attribute(code: 38, acronym: "CATMFA", name: "Category of marine farm/culture", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 39, acronym: "CATMPA", name: "Category of military practice area", valueKind: .list, domain: .feature),
-		S57Attribute(code: 40, acronym: "CATMOR", name: "Category of mooring/warping facility", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 41, acronym: "CATNAV", name: "Category of navigation line", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 42, acronym: "CATOBS", name: "Category of obstruction", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 43, acronym: "CATOFP", name: "Category of offshore platform", valueKind: .list, domain: .feature),
-		S57Attribute(code: 44, acronym: "CATOLB", name: "Category of oil barrier", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 38, acronym: "CATMFA", name: "Category of marine farm/culture", valueKind: .enumerated,
+			domain: .feature),
+		S57Attribute(
+			code: 39, acronym: "CATMPA", name: "Category of military practice area", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 40, acronym: "CATMOR", name: "Category of mooring/warping facility", valueKind: .enumerated,
+			domain: .feature),
+		S57Attribute(
+			code: 41, acronym: "CATNAV", name: "Category of navigation line", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 42, acronym: "CATOBS", name: "Category of obstruction", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 43, acronym: "CATOFP", name: "Category of offshore platform", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 44, acronym: "CATOLB", name: "Category of oil barrier", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 45, acronym: "CATPLE", name: "Category of pile", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 46, acronym: "CATPIL", name: "Category of pilot boarding place", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 47, acronym: "CATPIP", name: "Category of pipeline / pipe", valueKind: .list, domain: .feature),
-		S57Attribute(code: 48, acronym: "CATPRA", name: "Category of production area", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 46, acronym: "CATPIL", name: "Category of pilot boarding place", valueKind: .enumerated,
+			domain: .feature),
+		S57Attribute(
+			code: 47, acronym: "CATPIP", name: "Category of pipeline / pipe", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 48, acronym: "CATPRA", name: "Category of production area", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 49, acronym: "CATPYL", name: "Category of pylon", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 50, acronym: "CATQUA", name: "Category of quality of data", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 51, acronym: "CATRAS", name: "Category of radar station", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 52, acronym: "CATRTB", name: "Category of radar transponder beacon", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 53, acronym: "CATROS", name: "Category of radio station", valueKind: .list, domain: .feature),
-		S57Attribute(code: 54, acronym: "CATTRK", name: "Category of recommended track", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 55, acronym: "CATRSC", name: "Category of rescue station", valueKind: .list, domain: .feature),
-		S57Attribute(code: 56, acronym: "CATREA", name: "Category of restricted area", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 50, acronym: "CATQUA", name: "Category of quality of data", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 51, acronym: "CATRAS", name: "Category of radar station", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 52, acronym: "CATRTB", name: "Category of radar transponder beacon", valueKind: .enumerated,
+			domain: .feature),
+		S57Attribute(
+			code: 53, acronym: "CATROS", name: "Category of radio station", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 54, acronym: "CATTRK", name: "Category of recommended track", valueKind: .enumerated, domain: .feature
+		),
+		S57Attribute(
+			code: 55, acronym: "CATRSC", name: "Category of rescue station", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 56, acronym: "CATREA", name: "Category of restricted area", valueKind: .list, domain: .feature),
 		S57Attribute(code: 57, acronym: "CATROD", name: "Category of road", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 58, acronym: "CATRUN", name: "Category of runway", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 59, acronym: "CATSEA", name: "Category of sea area", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 60, acronym: "CATSLC", name: "Category of shoreline construction", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 61, acronym: "CATSIT", name: "Category of signal station, traffic", valueKind: .list, domain: .feature),
-		S57Attribute(code: 62, acronym: "CATSIW", name: "Category of signal station, warning", valueKind: .list, domain: .feature),
-		S57Attribute(code: 63, acronym: "CATSIL", name: "Category of silo/tank", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 59, acronym: "CATSEA", name: "Category of sea area", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 60, acronym: "CATSLC", name: "Category of shoreline construction", valueKind: .enumerated,
+			domain: .feature),
+		S57Attribute(
+			code: 61, acronym: "CATSIT", name: "Category of signal station, traffic", valueKind: .list, domain: .feature
+		),
+		S57Attribute(
+			code: 62, acronym: "CATSIW", name: "Category of signal station, warning", valueKind: .list, domain: .feature
+		),
+		S57Attribute(
+			code: 63, acronym: "CATSIL", name: "Category of silo/tank", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 64, acronym: "CATSLO", name: "Category of slope", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 65, acronym: "CATSCF", name: "Category of small craft facility", valueKind: .list, domain: .feature),
-		S57Attribute(code: 66, acronym: "CATSPM", name: "Category of special purpose mark", valueKind: .list, domain: .feature),
-		S57Attribute(code: 67, acronym: "CATTSS", name: "Category of Traffic Separation Scheme", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 65, acronym: "CATSCF", name: "Category of small craft facility", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 66, acronym: "CATSPM", name: "Category of special purpose mark", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 67, acronym: "CATTSS", name: "Category of Traffic Separation Scheme", valueKind: .enumerated,
+			domain: .feature),
 		S57Attribute(code: 68, acronym: "CATVEG", name: "Category of vegetation", valueKind: .list, domain: .feature),
-		S57Attribute(code: 69, acronym: "CATWAT", name: "Category of water turbulence", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 70, acronym: "CATWED", name: "Category of weed/kelp", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 69, acronym: "CATWAT", name: "Category of water turbulence", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 70, acronym: "CATWED", name: "Category of weed/kelp", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 71, acronym: "CATWRK", name: "Category of wreck", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 72, acronym: "CATZOC", name: "Category of zone of confidence data", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 73, acronym: "$SPACE", name: "Character spacing", valueKind: .enumerated, domain: .cartographic),
-		S57Attribute(code: 74, acronym: "$CHARS", name: "Character specification", valueKind: .codedString, domain: .cartographic),
+		S57Attribute(
+			code: 72, acronym: "CATZOC", name: "Category of zone of confidence data", valueKind: .enumerated,
+			domain: .feature),
+		S57Attribute(
+			code: 73, acronym: "$SPACE", name: "Character spacing", valueKind: .enumerated, domain: .cartographic),
+		S57Attribute(
+			code: 74, acronym: "$CHARS", name: "Character specification", valueKind: .codedString, domain: .cartographic
+		),
 		S57Attribute(code: 75, acronym: "COLOUR", name: "Colour", valueKind: .list, domain: .feature),
 		S57Attribute(code: 76, acronym: "COLPAT", name: "Colour pattern", valueKind: .list, domain: .feature),
-		S57Attribute(code: 77, acronym: "COMCHA", name: "Communication channel", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 77, acronym: "COMCHA", name: "Communication channel", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 78, acronym: "$CSIZE", name: "Compass size", valueKind: .float, domain: .cartographic),
 		S57Attribute(code: 79, acronym: "CPDATE", name: "Compilation date", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 80, acronym: "CSCALE", name: "Compilation scale", valueKind: .integer, domain: .feature),
 		S57Attribute(code: 81, acronym: "CONDTN", name: "Condition", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 82, acronym: "CONRAD", name: "Conspicuous, Radar", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 83, acronym: "CONVIS", name: "Conspicuous, visual", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 83, acronym: "CONVIS", name: "Conspicuous, visual", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 84, acronym: "CURVEL", name: "Current velocity", valueKind: .float, domain: .feature),
 		S57Attribute(code: 85, acronym: "DATEND", name: "Date end", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 86, acronym: "DATSTA", name: "Date start", valueKind: .codedString, domain: .feature),
@@ -427,12 +492,17 @@ public enum S57Catalogue {
 		S57Attribute(code: 88, acronym: "DRVAL2", name: "Depth range value 2", valueKind: .float, domain: .feature),
 		S57Attribute(code: 89, acronym: "DUNITS", name: "Depth units", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 90, acronym: "ELEVAT", name: "Elevation", valueKind: .float, domain: .feature),
-		S57Attribute(code: 91, acronym: "ESTRNG", name: "Estimated range of transmission", valueKind: .float, domain: .feature),
-		S57Attribute(code: 92, acronym: "EXCLIT", name: "Exhibition condition of light", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 93, acronym: "EXPSOU", name: "Exposition of sounding", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 91, acronym: "ESTRNG", name: "Estimated range of transmission", valueKind: .float, domain: .feature),
+		S57Attribute(
+			code: 92, acronym: "EXCLIT", name: "Exhibition condition of light", valueKind: .enumerated, domain: .feature
+		),
+		S57Attribute(
+			code: 93, acronym: "EXPSOU", name: "Exposition of sounding", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 94, acronym: "FUNCTN", name: "Function", valueKind: .list, domain: .feature),
 		S57Attribute(code: 95, acronym: "HEIGHT", name: "Height", valueKind: .float, domain: .feature),
-		S57Attribute(code: 96, acronym: "HUNITS", name: "Height/length units", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 96, acronym: "HUNITS", name: "Height/length units", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 97, acronym: "HORACC", name: "Horizontal accuracy", valueKind: .float, domain: .feature),
 		S57Attribute(code: 98, acronym: "HORCLR", name: "Horizontal clearance", valueKind: .float, domain: .feature),
 		S57Attribute(code: 99, acronym: "HORLEN", name: "Horizontal length", valueKind: .float, domain: .feature),
@@ -440,33 +510,54 @@ public enum S57Catalogue {
 		S57Attribute(code: 101, acronym: "ICEFAC", name: "Ice factor", valueKind: .float, domain: .feature),
 		S57Attribute(code: 102, acronym: "INFORM", name: "Information", valueKind: .freeText, domain: .feature),
 		S57Attribute(code: 103, acronym: "JRSDTN", name: "Jurisdiction", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 104, acronym: "$JUSTH", name: "Justification - horizontal", valueKind: .enumerated, domain: .cartographic),
-		S57Attribute(code: 105, acronym: "$JUSTV", name: "Justification - vertical", valueKind: .enumerated, domain: .cartographic),
+		S57Attribute(
+			code: 104, acronym: "$JUSTH", name: "Justification - horizontal", valueKind: .enumerated,
+			domain: .cartographic),
+		S57Attribute(
+			code: 105, acronym: "$JUSTV", name: "Justification - vertical", valueKind: .enumerated,
+			domain: .cartographic),
 		S57Attribute(code: 106, acronym: "LIFCAP", name: "Lifting capacity", valueKind: .float, domain: .feature),
-		S57Attribute(code: 107, acronym: "LITCHR", name: "Light characteristic", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 107, acronym: "LITCHR", name: "Light characteristic", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 108, acronym: "LITVIS", name: "Light visibility", valueKind: .list, domain: .feature),
-		S57Attribute(code: 109, acronym: "MARSYS", name: "Marks navigational - System of", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 110, acronym: "MLTYLT", name: "Multiplicity of lights", valueKind: .integer, domain: .feature),
+		S57Attribute(
+			code: 109, acronym: "MARSYS", name: "Marks navigational - System of", valueKind: .enumerated,
+			domain: .feature),
+		S57Attribute(
+			code: 110, acronym: "MLTYLT", name: "Multiplicity of lights", valueKind: .integer, domain: .feature),
 		S57Attribute(code: 111, acronym: "NATION", name: "Nationality", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 112, acronym: "NATCON", name: "Nature of construction", valueKind: .list, domain: .feature),
 		S57Attribute(code: 113, acronym: "NATSUR", name: "Nature of surface", valueKind: .list, domain: .feature),
-		S57Attribute(code: 114, acronym: "NATQUA", name: "Nature of surface - qualifying terms", valueKind: .list, domain: .feature),
-		S57Attribute(code: 115, acronym: "NMDATE", name: "Notice to Mariners date", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 114, acronym: "NATQUA", name: "Nature of surface - qualifying terms", valueKind: .list,
+			domain: .feature),
+		S57Attribute(
+			code: 115, acronym: "NMDATE", name: "Notice to Mariners date", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 116, acronym: "OBJNAM", name: "Object name", valueKind: .freeText, domain: .feature),
 		S57Attribute(code: 117, acronym: "ORIENT", name: "Orientation", valueKind: .float, domain: .feature),
-		S57Attribute(code: 118, acronym: "PEREND", name: "Periodic date end", valueKind: .codedString, domain: .feature),
-		S57Attribute(code: 119, acronym: "PERSTA", name: "Periodic date start", valueKind: .codedString, domain: .feature),
-		S57Attribute(code: 120, acronym: "PICREP", name: "Pictorial representation", valueKind: .freeText, domain: .feature),
+		S57Attribute(
+			code: 118, acronym: "PEREND", name: "Periodic date end", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 119, acronym: "PERSTA", name: "Periodic date start", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 120, acronym: "PICREP", name: "Pictorial representation", valueKind: .freeText, domain: .feature),
 		S57Attribute(code: 121, acronym: "PILDST", name: "Pilot district", valueKind: .freeText, domain: .feature),
-		S57Attribute(code: 122, acronym: "PRCTRY", name: "Producing country", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 122, acronym: "PRCTRY", name: "Producing country", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 123, acronym: "PRODCT", name: "Product", valueKind: .list, domain: .feature),
-		S57Attribute(code: 124, acronym: "PUBREF", name: "Publication reference", valueKind: .freeText, domain: .feature),
-		S57Attribute(code: 125, acronym: "QUASOU", name: "Quality of sounding measurement", valueKind: .list, domain: .feature),
-		S57Attribute(code: 126, acronym: "RADWAL", name: "Radar wave length", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 124, acronym: "PUBREF", name: "Publication reference", valueKind: .freeText, domain: .feature),
+		S57Attribute(
+			code: 125, acronym: "QUASOU", name: "Quality of sounding measurement", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 126, acronym: "RADWAL", name: "Radar wave length", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 127, acronym: "RADIUS", name: "Radius", valueKind: .float, domain: .feature),
 		S57Attribute(code: 128, acronym: "RECDAT", name: "Recording date", valueKind: .codedString, domain: .feature),
-		S57Attribute(code: 129, acronym: "RECIND", name: "Recording indication", valueKind: .codedString, domain: .feature),
-		S57Attribute(code: 130, acronym: "RYRMGV", name: "Reference year for magnetic variation", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 129, acronym: "RECIND", name: "Recording indication", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 130, acronym: "RYRMGV", name: "Reference year for magnetic variation", valueKind: .codedString,
+			domain: .feature),
 		S57Attribute(code: 131, acronym: "RESTRN", name: "Restriction", valueKind: .list, domain: .feature),
 		S57Attribute(code: 132, acronym: "SCAMAX", name: "Scale maximum", valueKind: .integer, domain: .feature),
 		S57Attribute(code: 133, acronym: "SCAMIN", name: "Scale minimum", valueKind: .integer, domain: .feature),
@@ -481,62 +572,110 @@ public enum S57Catalogue {
 		S57Attribute(code: 142, acronym: "SIGPER", name: "Signal period", valueKind: .float, domain: .feature),
 		S57Attribute(code: 143, acronym: "SIGSEQ", name: "Signal sequence", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 144, acronym: "SOUACC", name: "Sounding accuracy", valueKind: .float, domain: .feature),
-		S57Attribute(code: 145, acronym: "SDISMX", name: "Sounding distance - maximum", valueKind: .integer, domain: .feature),
-		S57Attribute(code: 146, acronym: "SDISMN", name: "Sounding distance - minimum", valueKind: .integer, domain: .feature),
+		S57Attribute(
+			code: 145, acronym: "SDISMX", name: "Sounding distance - maximum", valueKind: .integer, domain: .feature),
+		S57Attribute(
+			code: 146, acronym: "SDISMN", name: "Sounding distance - minimum", valueKind: .integer, domain: .feature),
 		S57Attribute(code: 147, acronym: "SORDAT", name: "Source date", valueKind: .codedString, domain: .feature),
-		S57Attribute(code: 148, acronym: "SORIND", name: "Source indication", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 148, acronym: "SORIND", name: "Source indication", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 149, acronym: "STATUS", name: "Status", valueKind: .list, domain: .feature),
 		S57Attribute(code: 150, acronym: "SURATH", name: "Survey authority", valueKind: .freeText, domain: .feature),
-		S57Attribute(code: 151, acronym: "SUREND", name: "Survey date - end", valueKind: .codedString, domain: .feature),
-		S57Attribute(code: 152, acronym: "SURSTA", name: "Survey date - start", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 151, acronym: "SUREND", name: "Survey date - end", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 152, acronym: "SURSTA", name: "Survey date - start", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 153, acronym: "SURTYP", name: "Survey type", valueKind: .list, domain: .feature),
-		S57Attribute(code: 154, acronym: "$SCALE", name: "Symbol scaling factor", valueKind: .float, domain: .cartographic),
-		S57Attribute(code: 155, acronym: "$SCODE", name: "Symbolization code", valueKind: .codedString, domain: .cartographic),
-		S57Attribute(code: 156, acronym: "TECSOU", name: "Technique of sounding measurement", valueKind: .list, domain: .feature),
+		S57Attribute(
+			code: 154, acronym: "$SCALE", name: "Symbol scaling factor", valueKind: .float, domain: .cartographic),
+		S57Attribute(
+			code: 155, acronym: "$SCODE", name: "Symbolization code", valueKind: .codedString, domain: .cartographic),
+		S57Attribute(
+			code: 156, acronym: "TECSOU", name: "Technique of sounding measurement", valueKind: .list, domain: .feature),
 		S57Attribute(code: 157, acronym: "$TXSTR", name: "Text string", valueKind: .freeText, domain: .cartographic),
 		S57Attribute(code: 158, acronym: "TXTDSC", name: "Textual description", valueKind: .freeText, domain: .feature),
-		S57Attribute(code: 159, acronym: "TS_TSP", name: "Tidal stream - panel values", valueKind: .codedString, domain: .feature),
-		S57Attribute(code: 160, acronym: "TS_TSV", name: "Tidal stream, current - time series values", valueKind: .codedString, domain: .feature),
-		S57Attribute(code: 161, acronym: "T_ACWL", name: "Tide - accuracy of water level", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 162, acronym: "T_HWLW", name: "Tide - high and low water values", valueKind: .codedString, domain: .feature),
-		S57Attribute(code: 163, acronym: "T_MTOD", name: "Tide - method of tidal prediction", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 164, acronym: "T_THDF", name: "Tide - time and height differences", valueKind: .codedString, domain: .feature),
-		S57Attribute(code: 165, acronym: "T_TINT", name: "Tide, current - time interval of values", valueKind: .integer, domain: .feature),
-		S57Attribute(code: 166, acronym: "T_TSVL", name: "Tide - time series values", valueKind: .codedString, domain: .feature),
-		S57Attribute(code: 167, acronym: "T_VAHC", name: "Tide - value of harmonic constituents", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 159, acronym: "TS_TSP", name: "Tidal stream - panel values", valueKind: .codedString, domain: .feature
+		),
+		S57Attribute(
+			code: 160, acronym: "TS_TSV", name: "Tidal stream, current - time series values", valueKind: .codedString,
+			domain: .feature),
+		S57Attribute(
+			code: 161, acronym: "T_ACWL", name: "Tide - accuracy of water level", valueKind: .enumerated,
+			domain: .feature),
+		S57Attribute(
+			code: 162, acronym: "T_HWLW", name: "Tide - high and low water values", valueKind: .codedString,
+			domain: .feature),
+		S57Attribute(
+			code: 163, acronym: "T_MTOD", name: "Tide - method of tidal prediction", valueKind: .enumerated,
+			domain: .feature),
+		S57Attribute(
+			code: 164, acronym: "T_THDF", name: "Tide - time and height differences", valueKind: .codedString,
+			domain: .feature),
+		S57Attribute(
+			code: 165, acronym: "T_TINT", name: "Tide, current - time interval of values", valueKind: .integer,
+			domain: .feature),
+		S57Attribute(
+			code: 166, acronym: "T_TSVL", name: "Tide - time series values", valueKind: .codedString, domain: .feature),
+		S57Attribute(
+			code: 167, acronym: "T_VAHC", name: "Tide - value of harmonic constituents", valueKind: .codedString,
+			domain: .feature),
 		S57Attribute(code: 168, acronym: "TIMEND", name: "Time end", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 169, acronym: "TIMSTA", name: "Time start", valueKind: .codedString, domain: .feature),
 		S57Attribute(code: 170, acronym: "$TINTS", name: "Tint", valueKind: .enumerated, domain: .cartographic),
-		S57Attribute(code: 171, acronym: "TOPSHP", name: "Topmark/daymark shape", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 171, acronym: "TOPSHP", name: "Topmark/daymark shape", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 172, acronym: "TRAFIC", name: "Traffic flow", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 173, acronym: "VALACM", name: "Value of annual change in magnetic variation", valueKind: .float, domain: .feature),
+		S57Attribute(
+			code: 173, acronym: "VALACM", name: "Value of annual change in magnetic variation", valueKind: .float,
+			domain: .feature),
 		S57Attribute(code: 174, acronym: "VALDCO", name: "Value of depth contour", valueKind: .float, domain: .feature),
-		S57Attribute(code: 175, acronym: "VALLMA", name: "Value of local magnetic anomaly", valueKind: .float, domain: .feature),
-		S57Attribute(code: 176, acronym: "VALMAG", name: "Value of magnetic variation", valueKind: .float, domain: .feature),
+		S57Attribute(
+			code: 175, acronym: "VALLMA", name: "Value of local magnetic anomaly", valueKind: .float, domain: .feature),
+		S57Attribute(
+			code: 176, acronym: "VALMAG", name: "Value of magnetic variation", valueKind: .float, domain: .feature),
 		S57Attribute(code: 177, acronym: "VALMXR", name: "Value of maximum range", valueKind: .float, domain: .feature),
 		S57Attribute(code: 178, acronym: "VALNMR", name: "Value of nominal range", valueKind: .float, domain: .feature),
 		S57Attribute(code: 179, acronym: "VALSOU", name: "Value of sounding", valueKind: .float, domain: .feature),
 		S57Attribute(code: 180, acronym: "VERACC", name: "Vertical accuracy", valueKind: .float, domain: .feature),
 		S57Attribute(code: 181, acronym: "VERCLR", name: "Vertical clearance", valueKind: .float, domain: .feature),
-		S57Attribute(code: 182, acronym: "VERCCL", name: "Vertical clearance, closed", valueKind: .float, domain: .feature),
-		S57Attribute(code: 183, acronym: "VERCOP", name: "Vertical clearance, open", valueKind: .float, domain: .feature),
-		S57Attribute(code: 184, acronym: "VERCSA", name: "Vertical clearance, safe", valueKind: .float, domain: .feature),
+		S57Attribute(
+			code: 182, acronym: "VERCCL", name: "Vertical clearance, closed", valueKind: .float, domain: .feature),
+		S57Attribute(
+			code: 183, acronym: "VERCOP", name: "Vertical clearance, open", valueKind: .float, domain: .feature),
+		S57Attribute(
+			code: 184, acronym: "VERCSA", name: "Vertical clearance, safe", valueKind: .float, domain: .feature),
 		S57Attribute(code: 185, acronym: "VERDAT", name: "Vertical datum", valueKind: .enumerated, domain: .feature),
 		S57Attribute(code: 186, acronym: "VERLEN", name: "Vertical length", valueKind: .float, domain: .feature),
-		S57Attribute(code: 187, acronym: "WATLEV", name: "Water level effect", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 188, acronym: "CAT_TS", name: "Category of Tidal stream", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 189, acronym: "PUNITS", name: "Positional accuracy units", valueKind: .enumerated, domain: .feature),
-		S57Attribute(code: 190, acronym: "CLSDEF", name: "Object class definition", valueKind: .freeText, domain: .feature),
+		S57Attribute(
+			code: 187, acronym: "WATLEV", name: "Water level effect", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 188, acronym: "CAT_TS", name: "Category of Tidal stream", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 189, acronym: "PUNITS", name: "Positional accuracy units", valueKind: .enumerated, domain: .feature),
+		S57Attribute(
+			code: 190, acronym: "CLSDEF", name: "Object class definition", valueKind: .freeText, domain: .feature),
 		S57Attribute(code: 191, acronym: "CLSNAM", name: "Object class name", valueKind: .freeText, domain: .feature),
 		S57Attribute(code: 192, acronym: "SYMINS", name: "Symbol instruction", valueKind: .freeText, domain: .feature),
-		S57Attribute(code: 300, acronym: "NINFOM", name: "Information in national language", valueKind: .freeText, domain: .national),
-		S57Attribute(code: 301, acronym: "NOBJNM", name: "Object name in national language", valueKind: .freeText, domain: .national),
-		S57Attribute(code: 302, acronym: "NPLDST", name: "Pilot district in national language", valueKind: .freeText, domain: .national),
-		S57Attribute(code: 303, acronym: "$NTXST", name: "Text string in national language", valueKind: .freeText, domain: .national),
-		S57Attribute(code: 304, acronym: "NTXTDS", name: "Textual description in national language", valueKind: .freeText, domain: .national),
+		S57Attribute(
+			code: 300, acronym: "NINFOM", name: "Information in national language", valueKind: .freeText,
+			domain: .national),
+		S57Attribute(
+			code: 301, acronym: "NOBJNM", name: "Object name in national language", valueKind: .freeText,
+			domain: .national),
+		S57Attribute(
+			code: 302, acronym: "NPLDST", name: "Pilot district in national language", valueKind: .freeText,
+			domain: .national),
+		S57Attribute(
+			code: 303, acronym: "$NTXST", name: "Text string in national language", valueKind: .freeText,
+			domain: .national),
+		S57Attribute(
+			code: 304, acronym: "NTXTDS", name: "Textual description in national language", valueKind: .freeText,
+			domain: .national),
 		S57Attribute(code: 400, acronym: "HORDAT", name: "Horizontal datum", valueKind: .enumerated, domain: .spatial),
 		S57Attribute(code: 401, acronym: "POSACC", name: "Positional Accuracy", valueKind: .float, domain: .spatial),
-		S57Attribute(code: 402, acronym: "QUAPOS", name: "Quality of position", valueKind: .enumerated, domain: .spatial),
+		S57Attribute(
+			code: 402, acronym: "QUAPOS", name: "Quality of position", valueKind: .enumerated, domain: .spatial),
 	]
 
 	static let objectClassesByCode: [Int: S57ObjectClass] = Dictionary(

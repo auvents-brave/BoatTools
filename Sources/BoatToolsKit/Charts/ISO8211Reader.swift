@@ -92,8 +92,9 @@ public struct ISO8211Reader: Sendable {
 			guard let definition = fieldDefinitions[entry.tag] else {
 				throw ISO8211Failure.undefinedTag(entry.tag)
 			}
-			let data = try Leader.fieldData(in: bytes, at: start, leader: leader, entry: entry)
-			fields.append(try ISO8211Field(definition: definition, fieldData: data))
+			let octets = try Leader.fieldOctets(in: bytes, at: start, leader: leader, entry: entry)
+			let (data, width) = ISO8211CharacterWidth.unterminated(octets, definition: definition)
+			fields.append(try ISO8211Field(definition: definition, fieldData: data, characterWidth: width))
 		}
 		cursor = start + leader.recordLength
 		return ISO8211Record(fields: fields)
@@ -167,6 +168,10 @@ public struct ISO8211Field: Sendable {
 	/// — the descriptive record's own field control field, for one.
 	public let rawData: [UInt8]?
 
+	/// How many octets each character of the field's undelimited text takes,
+	/// and in which order they run.
+	public let characterWidth: ISO8211CharacterWidth
+
 	private let storage: [ISO8211Value]
 
 	/// The field's tag.
@@ -179,10 +184,17 @@ public struct ISO8211Field: Sendable {
 	/// - Parameters:
 	///   - definition: The field's definition, from the descriptive record.
 	///   - fieldData: The field's octets, field terminator already removed.
+	///   - characterWidth: How the field's text is written, which decides
+	///     what a unit terminator looks like inside it.
 	/// - Throws: ``ISO8211Failure/truncatedField(tag:)`` if the data ends
 	///   inside a subfield.
-	public init(definition: ISO8211FieldDefinition, fieldData: ArraySlice<UInt8>) throws {
+	public init(
+		definition: ISO8211FieldDefinition,
+		fieldData: ArraySlice<UInt8>,
+		characterWidth: ISO8211CharacterWidth = .oneOctet
+	) throws {
 		self.definition = definition
+		self.characterWidth = characterWidth
 		guard !definition.formats.isEmpty else {
 			self.storage = []
 			self.repetitionCount = 0
@@ -201,7 +213,8 @@ public struct ISO8211Field: Sendable {
 			for format in definition.formats {
 				set.append(
 					try ISO8211Field.readValue(
-						format: format, from: fieldData, cursor: &cursor, tag: definition.tag))
+						format: format, from: fieldData, cursor: &cursor, tag: definition.tag,
+						characterWidth: characterWidth))
 			}
 			// A set of nothing but zero-width subfields would never end.
 			guard cursor > setStart else { break }
@@ -264,6 +277,58 @@ public struct ISO8211Field: Sendable {
 	}
 }
 
+/// How many octets a character of a field's undelimited text takes.
+///
+/// A field written in a two-octet character set writes its terminators in it
+/// too, so either octet of a terminator may turn up inside an ordinary
+/// character and only the pair ends a subfield. S-57 puts the most
+/// significant octet first; writers that put it last are common enough that
+/// the order is taken from the terminators the field actually ends with.
+public enum ISO8211CharacterWidth: Sendable, Hashable {
+	/// One octet to a character.
+	case oneOctet
+	/// Two octets to a character, most significant first.
+	case twoOctetsMostSignificantFirst
+	/// Two octets to a character, least significant first.
+	case twoOctetsLeastSignificantFirst
+
+	/// How many octets a character, and so a terminator, takes.
+	public var octetCount: Int { self == .oneOctet ? 1 : 2 }
+
+	/// Where the next unit terminator starts, stepping a character at a time.
+	fileprivate func unitTerminator(in data: ArraySlice<UInt8>, from start: Int) -> Int? {
+		let terminator: (UInt8, UInt8)
+		switch self {
+		case .oneOctet: return data[start...].firstIndex(of: 0x1F)
+		case .twoOctetsMostSignificantFirst: terminator = (0x00, 0x1F)
+		case .twoOctetsLeastSignificantFirst: terminator = (0x1F, 0x00)
+		}
+		return stride(from: start, to: data.endIndex - 1, by: 2)
+			.first { (data[$0], data[$0 + 1]) == terminator }
+	}
+
+	/// Tells a field's character width from its terminators, and removes the
+	/// field terminator.
+	///
+	/// Only a field that ends in undelimited text is looked at: a binary one
+	/// may end in any octets at all.
+	fileprivate static func unterminated(
+		_ octets: ArraySlice<UInt8>, definition: ISO8211FieldDefinition
+	) -> (ArraySlice<UInt8>, ISO8211CharacterWidth) {
+		if case .characters(width: nil)? = definition.formats.last {
+			if octets.suffix(2) == [0x1E, 0x00] {
+				return (octets.dropLast(2), .twoOctetsLeastSignificantFirst)
+			}
+			// All four octets are needed: one-octet text may well end in
+			// 00 1F, when an attribute with a small code carries no value.
+			if octets.suffix(4) == [0x00, 0x1F, 0x00, 0x1E] {
+				return (octets.dropLast(2), .twoOctetsMostSignificantFirst)
+			}
+		}
+		return (octets.last == 0x1E ? octets.dropLast() : octets, .oneOctet)
+	}
+}
+
 // MARK: - Reading one subfield
 
 extension ISO8211Field {
@@ -272,7 +337,8 @@ extension ISO8211Field {
 		format: ISO8211SubfieldFormat,
 		from data: ArraySlice<UInt8>,
 		cursor: inout Int,
-		tag: String
+		tag: String,
+		characterWidth: ISO8211CharacterWidth
 	) throws -> ISO8211Value {
 		let slice: ArraySlice<UInt8>
 		if let width = format.byteWidth {
@@ -282,9 +348,9 @@ extension ISO8211Field {
 		} else {
 			// No declared width: the subfield runs to the next unit
 			// terminator, or to the end of the field if none follows.
-			let end = data[cursor...].firstIndex(of: 0x1F) ?? data.endIndex
+			let end = characterWidth.unitTerminator(in: data, from: cursor) ?? data.endIndex
 			slice = data[cursor..<end]
-			cursor = end < data.endIndex ? end + 1 : end
+			cursor = min(end + characterWidth.octetCount, data.endIndex)
 		}
 
 		switch format {
@@ -451,8 +517,16 @@ private struct Leader {
 		return entries
 	}
 
-	/// The octets of one field, with its field terminator removed.
+	/// The octets of one field, with its one-octet field terminator removed.
 	static func fieldData(
+		in bytes: [UInt8], at offset: Int, leader: Leader, entry: Entry
+	) throws -> ArraySlice<UInt8> {
+		let slice = try fieldOctets(in: bytes, at: offset, leader: leader, entry: entry)
+		return slice.last == 0x1E ? slice.dropLast() : slice
+	}
+
+	/// The octets of one field, field terminator included.
+	static func fieldOctets(
 		in bytes: [UInt8], at offset: Int, leader: Leader, entry: Entry
 	) throws -> ArraySlice<UInt8> {
 		let start = offset + leader.fieldAreaStart + entry.position
@@ -460,9 +534,7 @@ private struct Leader {
 		guard start >= 0, end <= offset + leader.recordLength, end <= bytes.count, start <= end else {
 			throw ISO8211Failure.malformedDirectory(offset: offset)
 		}
-		var slice = bytes[start..<end]
-		if slice.last == 0x1E { slice = slice.dropLast() }
-		return slice
+		return bytes[start..<end]
 	}
 
 	/// Reads a run of octets written as decimal characters, as every count and

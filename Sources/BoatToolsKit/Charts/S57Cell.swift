@@ -27,37 +27,36 @@ public enum S57LexicalLevel: Int, Sendable, Hashable {
 	/// Decodes a run of octets at this level.
 	///
 	/// At levels ``ascii`` and ``latin1`` an octet is one character. At
-	/// ``ucs2`` a character is two octets; a byte order mark decides their
-	/// order, and without one they are read most significant octet first, as
-	/// ISO 10646 specifies. No chart tested against this reader has yet used
-	/// ``ucs2``, so that order is the standard's word rather than something
-	/// observed.
-	public func decode(octets: [UInt8]) -> String {
-		switch self {
-		case .ascii, .latin1:
+	/// ``ucs2`` a character is two octets, and a byte order mark decides their
+	/// order over anything else.
+	///
+	/// - Parameters:
+	///   - octets: The text as the field holds it, without its terminator.
+	///   - characterWidth: What the field's terminators say of its octet
+	///     order. Without it, ``ucs2`` is read most significant octet first,
+	///     as S-57 Part 3 clause 2.5 writes it.
+	public func decode(
+		octets: [UInt8],
+		characterWidth: ISO8211CharacterWidth = .twoOctetsMostSignificantFirst
+	) -> String {
+		guard self == .ucs2 else {
 			return String(String.UnicodeScalarView(octets.map { Unicode.Scalar($0) }))
-		case .ucs2:
-			var units: [UInt16] = []
-			units.reserveCapacity(octets.count / 2)
-			var bigEndian = true
-			var start = 0
-			if octets.count >= 2 {
-				if octets[0] == 0xFE, octets[1] == 0xFF {
-					start = 2
-				} else if octets[0] == 0xFF, octets[1] == 0xFE {
-					bigEndian = false
-					start = 2
-				}
-			}
-			var index = start
-			while index + 1 < octets.count {
-				let high = UInt16(octets[index])
-				let low = UInt16(octets[index + 1])
-				units.append(bigEndian ? high << 8 | low : low << 8 | high)
-				index += 2
-			}
-			return String(decoding: units, as: UTF16.self)
 		}
+		var text = octets[...]
+		var leastSignificantFirst = characterWidth == .twoOctetsLeastSignificantFirst
+		if text.starts(with: [0xFE, 0xFF]) {
+			leastSignificantFirst = false
+			text = text.dropFirst(2)
+		} else if text.starts(with: [0xFF, 0xFE]) {
+			leastSignificantFirst = true
+			text = text.dropFirst(2)
+		}
+		let units = stride(from: text.startIndex, to: text.endIndex - 1, by: 2).map { index in
+			let first = UInt16(text[index])
+			let second = UInt16(text[index + 1])
+			return leastSignificantFirst ? second << 8 | first : first << 8 | second
+		}
+		return String(decoding: units, as: UTF16.self)
 	}
 }
 
@@ -442,16 +441,16 @@ extension S57Cell {
 			version: identity["RVER"]?.intValue ?? 0,
 			instruction: (identity["RUIN"]?.intValue).flatMap(S57UpdateInstruction.init(rawValue:)),
 			attributes: Self.attributes(
-				from: record["ATTF"],
+				from: record.fields(tagged: "ATTF"),
 				lexicalLevel: identification.attributeLexicalLevel
 			),
 			nationalAttributes: Self.attributes(
-				from: record["NATF"],
+				from: record.fields(tagged: "NATF"),
 				lexicalLevel: identification.nationalLexicalLevel
 			),
-			spatialPointers: Self.spatialPointers(from: record["FSPT"]),
-			featurePointers: Self.featurePointers(
-				from: record["FFPT"],
+			spatialPointers: try Self.spatialPointers(from: record.fields(tagged: "FSPT")),
+			featurePointers: try Self.featurePointers(
+				from: record.fields(tagged: "FFPT"),
 				lexicalLevel: identification.attributeLexicalLevel
 			)
 		)
@@ -469,18 +468,16 @@ extension S57Cell {
 		else {
 			throw S57Failure.malformedField(tag: "VRID", reason: "no record name")
 		}
-		var coordinates = Self.coordinates(from: record["SG2D"], depthNamed: nil)
-		coordinates += Self.coordinates(from: record["SG3D"], depthNamed: "VE3D")
 		return S57VectorRecord(
 			name: name,
 			version: identity["RVER"]?.intValue ?? 0,
 			instruction: (identity["RUIN"]?.intValue).flatMap(S57UpdateInstruction.init(rawValue:)),
 			attributes: Self.attributes(
-				from: record["ATTV"],
+				from: record.fields(tagged: "ATTV"),
 				lexicalLevel: identification.attributeLexicalLevel
 			),
-			pointers: Self.vectorPointers(from: record["VRPT"]),
-			coordinates: coordinates
+			pointers: try Self.vectorPointers(from: record.fields(tagged: "VRPT")),
+			coordinates: try Self.coordinates(from: record)
 		)
 	}
 
@@ -490,20 +487,20 @@ extension S57Cell {
 	}
 
 	private static func attributes(
-		from field: ISO8211Field?,
+		from fields: [ISO8211Field],
 		lexicalLevel: S57LexicalLevel
 	) -> [Int: S57AttributeValue] {
-		guard let field else { return [:] }
 		var values: [Int: S57AttributeValue] = [:]
-		values.reserveCapacity(field.repetitionCount)
-		for index in 0..<field.repetitionCount {
-			guard let code = field.value("ATTL", at: index)?.intValue else { continue }
-			let raw = field.value("ATVL", at: index)
-			values[code] = Self.attributeValue(
-				raw,
-				kind: S57Attribute(code: code)?.valueKind,
-				lexicalLevel: lexicalLevel
-			)
+		for field in fields {
+			for index in 0..<field.repetitionCount {
+				guard let code = field.value("ATTL", at: index)?.intValue else { continue }
+				values[code] = Self.attributeValue(
+					field.value("ATVL", at: index),
+					kind: S57Attribute(code: code)?.valueKind,
+					lexicalLevel: lexicalLevel,
+					characterWidth: field.characterWidth
+				)
+			}
 		}
 		return values
 	}
@@ -511,10 +508,14 @@ extension S57Cell {
 	static func attributeValue(
 		_ raw: ISO8211Value?,
 		kind: S57Attribute.ValueKind?,
-		lexicalLevel: S57LexicalLevel
+		lexicalLevel: S57LexicalLevel,
+		characterWidth: ISO8211CharacterWidth = .twoOctetsMostSignificantFirst
 	) -> S57AttributeValue {
 		guard let raw, !raw.isBlank else { return .unknown }
-		let text = lexicalLevel == .ucs2 ? lexicalLevel.decode(octets: raw.octets ?? []) : (raw.stringValue ?? "")
+		let text =
+			lexicalLevel == .ucs2
+			? lexicalLevel.decode(octets: raw.octets ?? [], characterWidth: characterWidth)
+			: raw.stringValue ?? ""
 		let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
 		// S-57 says an attribute whose value is not known is written with an
 		// empty value, which is not the same as the attribute being absent.
@@ -534,9 +535,28 @@ extension S57Cell {
 		}
 	}
 
-	private static func spatialPointers(from field: ISO8211Field?) -> [S57SpatialPointer] {
-		guard let field else { return [] }
-		return (0..<field.repetitionCount).compactMap { index in
+	/// Reads every set of every field, one element to a set.
+	///
+	/// A record may spread its pointers or coordinates over several fields of
+	/// the same tag, and an update addresses them by their position in the
+	/// whole run. So none may be left out: one that will not read fails the
+	/// cell rather than shifting all those after it.
+	private static func elements<Element>(
+		of fields: [ISO8211Field],
+		_ element: (ISO8211Field, Int) -> Element?
+	) throws -> [Element] {
+		try fields.flatMap { field in
+			try (0..<field.repetitionCount).map { index in
+				guard let value = element(field, index) else {
+					throw S57Failure.malformedField(tag: field.tag, reason: "set \(index + 1) will not read")
+				}
+				return value
+			}
+		}
+	}
+
+	private static func spatialPointers(from fields: [ISO8211Field]) throws -> [S57SpatialPointer] {
+		try elements(of: fields) { field, index in
 			guard let octets = field.value("NAME", at: index)?.octets,
 				let name = S57RecordName(octets: octets)
 			else { return nil }
@@ -549,9 +569,8 @@ extension S57Cell {
 		}
 	}
 
-	private static func vectorPointers(from field: ISO8211Field?) -> [S57VectorPointer] {
-		guard let field else { return [] }
-		return (0..<field.repetitionCount).compactMap { index in
+	private static func vectorPointers(from fields: [ISO8211Field]) throws -> [S57VectorPointer] {
+		try elements(of: fields) { field, index in
 			guard let octets = field.value("NAME", at: index)?.octets,
 				let name = S57RecordName(octets: octets)
 			else { return nil }
@@ -566,41 +585,34 @@ extension S57Cell {
 	}
 
 	private static func featurePointers(
-		from field: ISO8211Field?,
+		from fields: [ISO8211Field],
 		lexicalLevel: S57LexicalLevel
-	) -> [S57FeaturePointer] {
-		guard let field else { return [] }
-		return (0..<field.repetitionCount).compactMap { index in
+	) throws -> [S57FeaturePointer] {
+		try elements(of: fields) { field, index in
 			guard let octets = field.value("LNAM", at: index)?.octets,
 				let identifier = S57FeatureIdentifier(octets: octets)
 			else { return nil }
-			let comment = field.value("COMT", at: index)
+			let comment = Self.attributeValue(
+				field.value("COMT", at: index), kind: .freeText, lexicalLevel: lexicalLevel)
 			return S57FeaturePointer(
 				identifier: identifier,
 				relationship: field.value("RIND", at: index)?.intValue ?? 0,
-				comment: Self.attributeValue(comment, kind: .freeText, lexicalLevel: lexicalLevel)
-					.stringValue ?? ""
+				comment: comment.stringValue ?? ""
 			)
 		}
 	}
 
-	private static func coordinates(from field: ISO8211Field?, depthNamed depth: String?) -> [S57Coordinate] {
-		guard let field else { return [] }
-		var coordinates: [S57Coordinate] = []
-		coordinates.reserveCapacity(field.repetitionCount)
-		for index in 0..<field.repetitionCount {
+	private static func coordinates(from record: ISO8211Record) throws -> [S57Coordinate] {
+		let fields = record.fields.filter { $0.tag == "SG2D" || $0.tag == "SG3D" }
+		return try elements(of: fields) { field, index in
 			guard let latitude = field.value("YCOO", at: index)?.intValue,
 				let longitude = field.value("XCOO", at: index)?.intValue
-			else { continue }
-			let sounding = depth.flatMap { field.value($0, at: index)?.intValue }
-			coordinates.append(
-				S57Coordinate(
-					latitudeUnits: Int32(truncatingIfNeeded: latitude),
-					longitudeUnits: Int32(truncatingIfNeeded: longitude),
-					depthUnits: sounding.map { Int32(truncatingIfNeeded: $0) }
-				)
+			else { return nil }
+			return S57Coordinate(
+				latitudeUnits: Int32(truncatingIfNeeded: latitude),
+				longitudeUnits: Int32(truncatingIfNeeded: longitude),
+				depthUnits: field.value("VE3D", at: index)?.intValue.map { Int32(truncatingIfNeeded: $0) }
 			)
 		}
-		return coordinates
 	}
 }

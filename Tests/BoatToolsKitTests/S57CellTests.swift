@@ -10,6 +10,11 @@ private struct SyntheticCell {
 	var coordinateFactor: UInt32 = 10_000_000
 	var soundingFactor: UInt32 = 10
 	var nationalLexicalLevel: UInt8 = 2
+	/// NOBJNM in UCS-2, most significant octet first: Î l e
+	var nationalAttributes = octets(UInt16(301)) + [0x00, 0xCE, 0x00, 0x6C, 0x00, 0x65]
+	/// Spreads the area's pointers and the edge's coordinates over two
+	/// fields each, as a record is allowed to.
+	var splitsFields = false
 	var includeIdentification = true
 	var includeParameters = true
 
@@ -119,8 +124,6 @@ private struct SyntheticCell {
 		// S-57 writes an attribute whose value is not known with no value at
 		// all, which is not the same as leaving the attribute out.
 		attributes += octets(UInt16(179)) + Self.text("")
-		// NOBJNM in UCS-2, most significant octet first: Î l e
-		let national = octets(UInt16(301)) + [0x00, 0xCE, 0x00, 0x6C, 0x00, 0x65]
 		records.append([
 			(tag: "0001", content: octets(UInt16(3))),
 			(
@@ -130,10 +133,18 @@ private struct SyntheticCell {
 			),
 			(tag: "FOID", content: octets(UInt16(550)) + octets(UInt32(1234)) + octets(UInt16(7))),
 			(tag: "ATTF", content: attributes),
-			(tag: "NATF", content: national),
-			(tag: "FFPT", content: octets(UInt16(550)) + octets(UInt32(99)) + octets(UInt16(1)) + [2] + ExchangeFile.ascii("a note")),
+			(tag: "NATF", content: nationalAttributes),
+			(
+				tag: "FFPT",
+				content: octets(UInt16(550)) + octets(UInt32(99)) + octets(UInt16(1)) + [2]
+					+ ExchangeFile.ascii("a note")
+			),
 			(tag: "FSPT", content: Self.name(kind: 130, identifier: 1) + [1, 1, 255]),
 		])
+		if splitsFields {
+			records[records.count - 1].append(
+				(tag: "FSPT", content: Self.name(kind: 130, identifier: 2) + [2, 1, 255]))
+		}
 
 		// The edge, running from one connected node, with three positions.
 		var line: [UInt8] = []
@@ -148,6 +159,9 @@ private struct SyntheticCell {
 			(tag: "VRPT", content: Self.name(kind: 120, identifier: 5) + [255, 255, 1, 255]),
 			(tag: "SG2D", content: line),
 		])
+		if splitsFields {
+			records[records.count - 1].append((tag: "SG2D", content: line))
+		}
 
 		records.append([
 			(tag: "0001", content: octets(UInt16(5))),
@@ -364,6 +378,35 @@ struct S57DecodingTests {
 		// The same six octets, read one to a character: the level is not a
 		// hint the decoder may ignore.
 		#expect(feature["NOBJNM"] == .text("\u{0}Î\u{0}l\u{0}e"))
+	}
+
+	@Test(
+		arguments: [
+			// Most significant octet first, as S-57 has it, terminators included.
+			[0x2D, 0x01, 0x01, 0x1F, 0x1F, 0x00, 0x00, 0x1F, 0x2C, 0x01, 0x00, 0x62, 0x00, 0x1F, 0x00, 0x1E],
+			// Least significant first, as many producers write it.
+			[0x2D, 0x01, 0x1F, 0x01, 0x00, 0x1F, 0x1F, 0x00, 0x2C, 0x01, 0x62, 0x00, 0x1F, 0x00, 0x1E, 0x00],
+		] as [[UInt8]])
+	func `two-octet text is split on two-octet terminators, whichever way round`(
+		written: [UInt8]
+	) throws {
+		var synthetic = SyntheticCell()
+		// The writer adds the 1E that ends a field.
+		synthetic.nationalAttributes = written.last == 0x1E ? written.dropLast() : written
+		let feature = try #require(try S57Cell(data: synthetic.data).features.first)
+		// Both characters of the name carry the octet 1F, which on its own
+		// would end the subfield and shift everything after it.
+		#expect(feature["NOBJNM"] == .text("\u{11F}\u{1F00}"))
+		#expect(feature["NINFOM"] == .text("b"))
+	}
+
+	@Test func `a record's repeated fields are read as one run`() throws {
+		var synthetic = SyntheticCell()
+		synthetic.splitsFields = true
+		let cell = try S57Cell(data: synthetic.data)
+		#expect(cell.features.first?.spatialPointers.map(\.name.identifier) == [1, 2])
+		let edge = try #require(cell.vectorRecord(named: S57RecordName(kind: .edge, identifier: 1)))
+		#expect(edge.coordinates.count == 6)
 	}
 
 	@Test func `a feature points at the spatial records that give it its shape`() throws {

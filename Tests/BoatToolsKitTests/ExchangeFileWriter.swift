@@ -49,12 +49,13 @@ struct ExchangeFile {
 		var area: [UInt8] = []
 		var position = 0
 		for field in fields {
-			let length = field.content.count + 1
+			// Two-octet text brings its own two-octet field terminator.
+			let content = field.content.suffix(2) == [0x1E, 0x00] ? field.content : field.content + [0x1E]
+			let length = content.count
 			directory += ascii(field.tag.padding(toLength: sizeOfTag, withPad: " ", startingAt: 0))
 			directory += ascii(String(format: "%0\(sizeOfLength)d", length))
 			directory += ascii(String(format: "%0\(sizeOfPosition)d", position))
-			area += field.content
-			area.append(0x1E)
+			area += content
 			position += length
 		}
 		directory.append(0x1E)
