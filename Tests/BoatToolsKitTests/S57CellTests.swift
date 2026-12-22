@@ -5,7 +5,7 @@ import Testing
 
 /// Writes an S-57 cell the tests control, so that the decoder is held against
 /// the standard's record layout rather than against one producer's habits.
-private struct SyntheticCell {
+struct SyntheticCell {
 
 	var coordinateFactor: UInt32 = 10_000_000
 	var soundingFactor: UInt32 = 10
@@ -18,71 +18,74 @@ private struct SyntheticCell {
 	var includeIdentification = true
 	var includeParameters = true
 
-	private static func text(_ value: String) -> [UInt8] {
+	/// The fields a cell declares.
+	static let kinds: [ExchangeFile.Kind] = [
+		.init(
+			tag: "0000", name: "exchange file",
+			arrayDescriptor: "0001DSIDDSSIDSPMFRIDFOIDATTFNATFFSPTFFPTVRIDATTVVRPTSG2DSG3D",
+			formatControls: "", controls: "0000;&   "),
+		.init(
+			tag: "0001", name: "record identifier", arrayDescriptor: "",
+			formatControls: "(b12)", controls: "0000;&   "),
+		.init(
+			tag: "DSID", name: "data set identification",
+			arrayDescriptor: "RCNM!RCID!DSNM!EDTN!UPDN!ISDT!UADT!STED!AGEN!INTU!COMT",
+			formatControls: "(b11,b14,A,A,A,A(8),A(8),R(4),b12,b11,A)"),
+		.init(
+			tag: "DSSI", name: "data set structure information",
+			arrayDescriptor: "DSTR!AALL!NALL!NOMR!NOCR!NOGR!NOLR!NOIN!NOCN!NOED!NOFA",
+			formatControls: "(b11,b11,b11,b14,b14,b14,b14,b14,b14,b14,b14)"),
+		.init(
+			tag: "DSPM", name: "data set parameter",
+			arrayDescriptor: "RCNM!RCID!HDAT!VDAT!SDAT!CSCL!DUNI!HUNI!PUNI!COUN!COMF!SOMF!COMT",
+			formatControls: "(b11,b14,b11,b11,b11,b14,b11,b11,b11,b11,b14,b14,A)"),
+		.init(
+			tag: "FRID", name: "feature record identifier",
+			arrayDescriptor: "RCNM!RCID!PRIM!GRUP!OBJL!RVER!RUIN",
+			formatControls: "(b11,b14,b11,b11,b12,b12,b11)"),
+		.init(
+			tag: "FOID", name: "feature object identifier", arrayDescriptor: "AGEN!FIDN!FIDS",
+			formatControls: "(b12,b14,b12)"),
+		.init(
+			tag: "ATTF", name: "feature attribute", arrayDescriptor: "*ATTL!ATVL",
+			formatControls: "(b12,A)"),
+		.init(
+			tag: "NATF", name: "national attribute", arrayDescriptor: "*ATTL!ATVL",
+			formatControls: "(b12,A)"),
+		.init(
+			tag: "FSPT", name: "spatial pointer", arrayDescriptor: "*NAME!ORNT!USAG!MASK",
+			formatControls: "(B(40),b11,b11,b11)"),
+		.init(
+			tag: "FFPT", name: "feature pointer", arrayDescriptor: "*LNAM!RIND!COMT",
+			formatControls: "(B(64),b11,A)"),
+		.init(
+			tag: "VRID", name: "vector record identifier", arrayDescriptor: "RCNM!RCID!RVER!RUIN",
+			formatControls: "(b11,b14,b12,b11)"),
+		.init(
+			tag: "ATTV", name: "vector attribute", arrayDescriptor: "*ATTL!ATVL",
+			formatControls: "(b12,A)"),
+		.init(
+			tag: "VRPT", name: "vector pointer", arrayDescriptor: "*NAME!ORNT!USAG!TOPI!MASK",
+			formatControls: "(B(40),b11,b11,b11,b11)"),
+		.init(
+			tag: "SG2D", name: "2-D coordinate", arrayDescriptor: "*YCOO!XCOO",
+			formatControls: "(b24,b24)"),
+		.init(
+			tag: "SG3D", name: "sounding array", arrayDescriptor: "*YCOO!XCOO!VE3D",
+			formatControls: "(b24,b24,b24)"),
+	]
+
+	static func text(_ value: String) -> [UInt8] {
 		ExchangeFile.ascii(value) + [0x1F]
 	}
 
-	private static func name(kind: UInt8, identifier: UInt32) -> [UInt8] {
+	static func name(kind: UInt8, identifier: UInt32) -> [UInt8] {
 		[kind] + octets(identifier)
 	}
 
 	var data: Data {
 		var file = ExchangeFile()
-		file.kinds = [
-			.init(
-				tag: "0000", name: "exchange file",
-				arrayDescriptor: "0001DSIDDSSIDSPMFRIDFOIDATTFNATFFSPTFFPTVRIDATTVVRPTSG2DSG3D",
-				formatControls: "", controls: "0000;&   "),
-			.init(
-				tag: "0001", name: "record identifier", arrayDescriptor: "",
-				formatControls: "(b12)", controls: "0000;&   "),
-			.init(
-				tag: "DSID", name: "data set identification",
-				arrayDescriptor: "RCNM!RCID!DSNM!EDTN!UPDN!ISDT!UADT!STED!AGEN!INTU!COMT",
-				formatControls: "(b11,b14,A,A,A,A(8),A(8),R(4),b12,b11,A)"),
-			.init(
-				tag: "DSSI", name: "data set structure information",
-				arrayDescriptor: "DSTR!AALL!NALL!NOMR!NOCR!NOGR!NOLR!NOIN!NOCN!NOED!NOFA",
-				formatControls: "(b11,b11,b11,b14,b14,b14,b14,b14,b14,b14,b14)"),
-			.init(
-				tag: "DSPM", name: "data set parameter",
-				arrayDescriptor: "RCNM!RCID!HDAT!VDAT!SDAT!CSCL!DUNI!HUNI!PUNI!COUN!COMF!SOMF!COMT",
-				formatControls: "(b11,b14,b11,b11,b11,b14,b11,b11,b11,b11,b14,b14,A)"),
-			.init(
-				tag: "FRID", name: "feature record identifier",
-				arrayDescriptor: "RCNM!RCID!PRIM!GRUP!OBJL!RVER!RUIN",
-				formatControls: "(b11,b14,b11,b11,b12,b12,b11)"),
-			.init(
-				tag: "FOID", name: "feature object identifier", arrayDescriptor: "AGEN!FIDN!FIDS",
-				formatControls: "(b12,b14,b12)"),
-			.init(
-				tag: "ATTF", name: "feature attribute", arrayDescriptor: "*ATTL!ATVL",
-				formatControls: "(b12,A)"),
-			.init(
-				tag: "NATF", name: "national attribute", arrayDescriptor: "*ATTL!ATVL",
-				formatControls: "(b12,A)"),
-			.init(
-				tag: "FSPT", name: "spatial pointer", arrayDescriptor: "*NAME!ORNT!USAG!MASK",
-				formatControls: "(B(40),b11,b11,b11)"),
-			.init(
-				tag: "FFPT", name: "feature pointer", arrayDescriptor: "*LNAM!RIND!COMT",
-				formatControls: "(B(64),b11,A)"),
-			.init(
-				tag: "VRID", name: "vector record identifier", arrayDescriptor: "RCNM!RCID!RVER!RUIN",
-				formatControls: "(b11,b14,b12,b11)"),
-			.init(
-				tag: "ATTV", name: "vector attribute", arrayDescriptor: "*ATTL!ATVL",
-				formatControls: "(b12,A)"),
-			.init(
-				tag: "VRPT", name: "vector pointer", arrayDescriptor: "*NAME!ORNT!USAG!TOPI!MASK",
-				formatControls: "(B(40),b11,b11,b11,b11)"),
-			.init(
-				tag: "SG2D", name: "2-D coordinate", arrayDescriptor: "*YCOO!XCOO",
-				formatControls: "(b24,b24)"),
-			.init(
-				tag: "SG3D", name: "sounding array", arrayDescriptor: "*YCOO!XCOO!VE3D",
-				formatControls: "(b24,b24,b24)"),
-		]
+		file.kinds = Self.kinds
 
 		var records: [[(tag: String, content: [UInt8])]] = []
 

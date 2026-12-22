@@ -298,18 +298,18 @@ public struct S57Feature: Sendable {
 	/// that fills the plane without gaps, 2 for everything else.
 	public let group: Int
 	/// The record's edition, counted up by each update that amends it.
-	public let version: Int
+	public internal(set) var version: Int
 	/// What is to be done with the record. A base cell says ``S57UpdateInstruction/insert``.
 	public let instruction: S57UpdateInstruction?
 	/// The ordinary attributes, by code.
-	public let attributes: [Int: S57AttributeValue]
+	public internal(set) var attributes: [Int: S57AttributeValue]
 	/// The attributes written in a national language, by code.
-	public let nationalAttributes: [Int: S57AttributeValue]
+	public internal(set) var nationalAttributes: [Int: S57AttributeValue]
 	/// The spatial records that give the feature its shape, in the order the
 	/// record lists them, which is the order they are to be joined in.
-	public let spatialPointers: [S57SpatialPointer]
+	public internal(set) var spatialPointers: [S57SpatialPointer]
 	/// The other features this one is related to.
-	public let featurePointers: [S57FeaturePointer]
+	public internal(set) var featurePointers: [S57FeaturePointer]
 
 	/// The object class the code names, or `nil` for a code outside the
 	/// catalogue.
@@ -334,16 +334,16 @@ public struct S57VectorRecord: Sendable {
 	/// The record's own name, which other records point at.
 	public let name: S57RecordName
 	/// The record's edition, counted up by each update that amends it.
-	public let version: Int
+	public internal(set) var version: Int
 	/// What is to be done with the record.
 	public let instruction: S57UpdateInstruction?
 	/// The attributes qualifying the positions, by code — chiefly `QUAPOS`.
-	public let attributes: [Int: S57AttributeValue]
+	public internal(set) var attributes: [Int: S57AttributeValue]
 	/// The records this one points at: an edge's two end nodes, and the faces
 	/// either side of it.
-	public let pointers: [S57VectorPointer]
+	public internal(set) var pointers: [S57VectorPointer]
 	/// The coordinates the record carries, in the cell's own units.
-	public let coordinates: [S57Coordinate]
+	public internal(set) var coordinates: [S57Coordinate]
 
 	/// Whether the coordinates came from a sounding array, and so carry a
 	/// depth.

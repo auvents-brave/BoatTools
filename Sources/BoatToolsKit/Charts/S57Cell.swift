@@ -115,6 +115,28 @@ public struct S57RecordCounts: Sendable, Hashable {
 	public let faces: Int
 }
 
+extension S57RecordCounts {
+
+	/// Tallies records the way a producer does.
+	init(objectCodes: [Int], vectorKinds: [S57RecordKind?]) {
+		// A class the catalogue does not know is still a feature of the
+		// chart, and the producer counts it among the geographic ones.
+		let classes = objectCodes.map { S57ObjectClass(code: $0)?.kind ?? .geographic }
+		func count(_ kind: S57ObjectClass.Kind) -> Int { classes.count { $0 == kind } }
+		func count(_ kind: S57RecordKind) -> Int { vectorKinds.count { $0 == kind } }
+		self.init(
+			metaFeatures: count(.meta),
+			cartographicFeatures: count(.cartographic),
+			geographicFeatures: count(.geographic),
+			collectionFeatures: count(.collection),
+			isolatedNodes: count(.isolatedNode),
+			connectedNodes: count(.connectedNode),
+			edges: count(.edge),
+			faces: count(.face)
+		)
+	}
+}
+
 /// What a cell says about itself: which chart it is, which edition, and how
 /// its text is written.
 public struct S57DatasetIdentification: Sendable {
@@ -122,10 +144,11 @@ public struct S57DatasetIdentification: Sendable {
 	public let name: String
 	/// `EDTN` — the edition, counted up when the chart is reissued.
 	public let edition: String
-	/// `UPDN` — the number of the last update applied; `0` in a base cell.
-	public let updateNumber: String
-	/// `ISDT` — the date the cell was issued, written `YYYYMMDD`.
-	public let issueDate: String
+	/// `UPDN` — the number of the last update applied; `0` in a new edition.
+	public internal(set) var updateNumber: String
+	/// `ISDT` — the date the cell, or the last update applied to it, was
+	/// issued, written `YYYYMMDD`.
+	public internal(set) var issueDate: String
 	/// `UADT` — the date the update is to be applied, written `YYYYMMDD`.
 	public let updateApplicationDate: String
 	/// `STED` — the edition of S-57 the cell is written to, such as `3.1`.
@@ -143,8 +166,9 @@ public struct S57DatasetIdentification: Sendable {
 	public let attributeLexicalLevel: S57LexicalLevel
 	/// `NALL` — how the text of national attributes is encoded.
 	public let nationalLexicalLevel: S57LexicalLevel
-	/// `DSSI`'s record counts, which the cell declares of itself.
-	public let declaredCounts: S57RecordCounts?
+	/// `DSSI`'s record counts, which the file declares of itself. `nil` once
+	/// an update has changed what the cell holds.
+	public internal(set) var declaredCounts: S57RecordCounts?
 }
 
 /// The factors and datums every coordinate in a cell is read against, from
@@ -194,7 +218,7 @@ public struct S57DatasetParameter: Sendable, Hashable {
 	}
 }
 
-/// A decoded S-57 base cell: its features, its spatial records, and what it
+/// A decoded S-57 cell: its features, its spatial records, and what it
 /// says about itself.
 ///
 /// ```swift
@@ -209,23 +233,28 @@ public struct S57DatasetParameter: Sendable, Hashable {
 ///
 /// ## What this does not do
 ///
-/// It decodes one file. A cell is shipped with update files that amend it,
-/// and the features it carries point at spatial records rather than holding
-/// geometry: joining those edges into lines and rings, and applying the
-/// updates, belong to the layers above this one.
+/// The features a cell carries point at spatial records rather than holding
+/// geometry: joining those edges into lines and rings belongs to the layer
+/// above this one.
+///
+/// Reading the base cell alone leaves out every correction issued since;
+/// ``updated(contentsOf:)`` reads the update files beside it as well.
 public struct S57Cell: Sendable {
 
+	/// Whether the cell is still current. One that is not must not be shown as
+	/// though it were.
+	public internal(set) var status = S57CellStatus.current
 	/// What the cell says about itself.
-	public let identification: S57DatasetIdentification
+	public internal(set) var identification: S57DatasetIdentification
 	/// The factors its coordinates are read against.
 	public let parameters: S57DatasetParameter
 	/// Every feature record, in the order the file writes them.
-	public let features: [S57Feature]
+	public private(set) var features: [S57Feature]
 	/// Every spatial record, in the order the file writes them.
-	public let vectorRecords: [S57VectorRecord]
+	public private(set) var vectorRecords: [S57VectorRecord]
 
-	private let featureIndex: [S57RecordName: Int]
-	private let vectorIndex: [S57RecordName: Int]
+	private(set) var featureIndex: [S57RecordName: Int]
+	private(set) var vectorIndex: [S57RecordName: Int]
 
 	/// Reads a cell from a file.
 	///
@@ -277,14 +306,20 @@ public struct S57Cell: Sendable {
 		self.parameters = parameters
 		self.features = features
 		self.vectorRecords = vectorRecords
-		featureIndex = Dictionary(
-			features.enumerated().map { ($0.element.name, $0.offset) },
-			uniquingKeysWith: { first, _ in first }
-		)
-		vectorIndex = Dictionary(
-			vectorRecords.enumerated().map { ($0.element.name, $0.offset) },
-			uniquingKeysWith: { first, _ in first }
-		)
+		featureIndex = Self.index(features.map(\.name))
+		vectorIndex = Self.index(vectorRecords.map(\.name))
+	}
+
+	private static func index(_ names: [S57RecordName]) -> [S57RecordName: Int] {
+		Dictionary(zip(names, names.indices), uniquingKeysWith: { first, _ in first })
+	}
+
+	/// Replaces the cell's records, keeping the indices in step.
+	mutating func setRecords(features: [S57Feature], vectorRecords: [S57VectorRecord]) {
+		self.features = features
+		self.vectorRecords = vectorRecords
+		featureIndex = Self.index(features.map(\.name))
+		vectorIndex = Self.index(vectorRecords.map(\.name))
 	}
 
 	/// The feature a name points at.
@@ -319,49 +354,14 @@ public struct S57Cell: Sendable {
 	/// Comparing this with ``S57DatasetIdentification/declaredCounts`` checks
 	/// the decoder against the producer's own tally.
 	public var countedRecords: S57RecordCounts {
-		var meta = 0
-		var cartographic = 0
-		var geographic = 0
-		var collection = 0
-		for feature in features {
-			switch S57ObjectClass(code: feature.objectCode)?.kind {
-			case .meta: meta += 1
-			case .cartographic: cartographic += 1
-			case .collection: collection += 1
-			// A class the catalogue does not know is still a feature of the
-			// chart, and the producer counts it among the geographic ones.
-			case .geographic, nil: geographic += 1
-			}
-		}
-		var isolated = 0
-		var connected = 0
-		var edges = 0
-		var faces = 0
-		for record in vectorRecords {
-			switch record.name.kind {
-			case .isolatedNode: isolated += 1
-			case .connectedNode: connected += 1
-			case .edge: edges += 1
-			case .face: faces += 1
-			default: break
-			}
-		}
-		return S57RecordCounts(
-			metaFeatures: meta,
-			cartographicFeatures: cartographic,
-			geographicFeatures: geographic,
-			collectionFeatures: collection,
-			isolatedNodes: isolated,
-			connectedNodes: connected,
-			edges: edges,
-			faces: faces
-		)
+		S57RecordCounts(
+			objectCodes: features.map(\.objectCode), vectorKinds: vectorRecords.map(\.name.kind))
 	}
 }
 
 extension S57Cell {
 
-	fileprivate static func identification(
+	static func identification(
 		from field: ISO8211Field,
 		structure: ISO8211Field?
 	) -> S57DatasetIdentification {
@@ -398,7 +398,7 @@ extension S57Cell {
 		)
 	}
 
-	fileprivate static func parameters(from field: ISO8211Field) throws -> S57DatasetParameter {
+	static func parameters(from field: ISO8211Field) throws -> S57DatasetParameter {
 		guard let factor = field["COMF"]?.intValue, factor != 0 else {
 			throw S57Failure.unusableCoordinateFactor
 		}
@@ -416,7 +416,7 @@ extension S57Cell {
 		)
 	}
 
-	fileprivate static func feature(
+	static func feature(
 		from record: ISO8211Record,
 		identification: S57DatasetIdentification
 	) throws -> S57Feature {
@@ -456,7 +456,7 @@ extension S57Cell {
 		)
 	}
 
-	fileprivate static func vectorRecord(
+	static func vectorRecord(
 		from record: ISO8211Record,
 		identification: S57DatasetIdentification
 	) throws -> S57VectorRecord {
