@@ -123,6 +123,8 @@ public struct S57Shape: Sendable {
 /// nothing.
 public struct S57SpatialIndex: Sendable {
 
+	/// The cell indexed.
+	public let cell: S57Cell
 	/// Every shape, in the order the cell lists its features.
 	public let shapes: [S57Shape]
 	/// The features left out because their shape could not be put together, and
@@ -149,6 +151,7 @@ public struct S57SpatialIndex: Sendable {
 				failures[feature.name] = error
 			}
 		}
+		self.cell = cell
 		self.shapes = shapes
 		self.failures = failures
 		bounds = S57Bounds(

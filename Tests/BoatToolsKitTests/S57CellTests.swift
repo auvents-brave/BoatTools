@@ -9,6 +9,7 @@ struct SyntheticCell {
 
 	var coordinateFactor: UInt32 = 10_000_000
 	var soundingFactor: UInt32 = 10
+	var depthUnit: UInt8 = 1
 	var nationalLexicalLevel: UInt8 = 2
 	/// NOBJNM in UCS-2, most significant octet first: Î l e
 	var nationalAttributes = octets(UInt16(301)) + [0x00, 0xCE, 0x00, 0x6C, 0x00, 0x65]
@@ -108,7 +109,7 @@ struct SyntheticCell {
 
 		if includeParameters {
 			let parameters =
-				[20] + octets(UInt32(2)) + [2, 16, 12] + octets(UInt32(5000)) + [1, 1, 1, 1]
+				[20] + octets(UInt32(2)) + [2, 16, 12] + octets(UInt32(5000)) + [depthUnit, 1, 1, 1]
 				+ octets(coordinateFactor) + octets(soundingFactor) + ExchangeFile.ascii("")
 			records.append([
 				(tag: "0001", content: octets(UInt16(2))),
